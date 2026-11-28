@@ -10,10 +10,11 @@ Berrybase LED Name Tag. Bluetooth badges are not supported.
 
 ## Status
 
-Work in progress. On the phone, version 0.1.4 is still the USB test: it shows what the phone sees
-of the badge and sends the bundled set A (eight banks) to it. Underneath, the Kotlin core now lays
-out text with emojis and sprites, renders the banks and encodes them; it reproduces both party
-sets byte for byte. The editor follows.
+Work in progress. On the phone, version 0.1.5 is still the USB test: it shows what the phone sees
+of the badge and sends the bundled set A (eight banks) to it. Underneath, the Kotlin core lays out
+text with emojis and sprites, renders the banks and encodes them; it reproduces both party sets
+byte for byte. The app side now has the project storage, autosave, the send state and the update
+check that the editor screen will use. The editor follows.
 
 ## Text on the badge
 
@@ -121,8 +122,11 @@ approximate.
   and the device facts. Its tests run on the JVM and compare presets A and B with the golden
   files. `core/src/main/resources/badge/` holds the exported font, sprites, emoji map and
   presets.
-- `app/`: the Android app (Jetpack Compose); `app/src/main/assets/diag/setA.bin` is the test
-  buffer the USB test sends.
+- `app/`: the Android app (Jetpack Compose). `usb/` sends a buffer to the badge; `data/` keeps
+  projects as JSON files written atomically, with a debounced autosave; `send/` tracks the last
+  complete send; `update/` reads the latest GitHub release once a day; `studio/` holds the
+  editing rules of the Studio screen. `app/src/main/assets/diag/setA.bin` is the test buffer the
+  USB test sends.
 - `fixtures/golden/`: reference buffers (`badge.bin`) and bank bitmaps (`slotN.png`, one pixel
   per LED) for two complete 8-bank sets. Tests for both the Python tools and the app compare
   against them; header bytes 38..43 hold the build time and are ignored.

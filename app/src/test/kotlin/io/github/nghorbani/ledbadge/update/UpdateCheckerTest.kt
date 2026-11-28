@@ -1,0 +1,147 @@
+package io.github.nghorbani.ledbadge.update
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class UpdateCheckerTest {
+    private val day = 24 * 60 * 60 * 1000L
+
+    private fun release(tag: String, asset: String? = "BadgeStudio-${tag.removePrefix("v")}.apk", url: String? = null) = """
+        {"tag_name": "$tag",
+         "html_url": "${url ?: "https://github.com/nghorbani/led-badge/releases/tag/$tag"}",
+         "draft": false,
+         "assets": [${asset?.let { "{\"name\": \"$it\", \"size\": 1}" } ?: ""}]}
+    """.trimIndent()
+
+    @Test
+    fun versionsCompareAsNumbers() {
+        assertTrue(Version.parse("v0.10.0")!! > Version.parse("v0.9.0")!!)
+        assertTrue(Version.parse("v1.0.0")!! > Version.parse("v0.99.99")!!)
+        assertEquals(Version(0, 1, 4), Version.parse("0.1.4"))
+    }
+
+    @Test
+    fun onlyPlainThreePartTagsAreAccepted() {
+        for (bad in listOf("v1.2", "v1.2.3-beta", "v1.2.3+7", "latest", "v1..3", "", "v1.2.3.4", "va.b.c")) {
+            assertNull(bad, Version.parseTag(bad))
+        }
+        assertEquals(Version(1, 2, 3), Version.parseTag("v1.2.3"))
+    }
+
+    @Test
+    fun aNewerReleaseWithItsApkShowsTheRow() {
+        val update = Releases.offer(release("v0.2.0"), installed = "0.1.4")!!
+        assertEquals("0.2.0", update.version)
+        assertEquals("https://github.com/nghorbani/led-badge/releases/tag/v0.2.0", update.url)
+    }
+
+    @Test
+    fun equalOlderOrMalformedReleasesShowNothing() {
+        assertNull(Releases.offer(release("v0.1.4"), installed = "0.1.4"))
+        assertNull(Releases.offer(release("v0.1.3"), installed = "0.1.4"))
+        assertNull(Releases.offer(release("v0.2"), installed = "0.1.4"))
+        assertNull(Releases.offer("not json", installed = "0.1.4"))
+        assertNull(Releases.offer("{}", installed = "0.1.4"))
+        assertNull(Releases.offer(release("v0.2.0"), installed = "debug"))
+    }
+
+    @Test
+    fun aReleaseWithoutTheApkShowsNothing() {
+        assertNull(Releases.offer(release("v0.2.0", asset = null), installed = "0.1.4"))
+        assertNull(Releases.offer(release("v0.2.0", asset = "BadgeStudio-0.1.9.apk"), installed = "0.1.4"))
+    }
+
+    @Test
+    fun aPageOutsideTheReleasesIsReplacedByTheBuiltOne() {
+        val update = Releases.offer(release("v0.2.0", url = "https://example.com/evil"), installed = "0.1.4")!!
+        assertEquals("https://github.com/nghorbani/led-badge/releases/tag/v0.2.0", update.url)
+        val sneaky = Releases.offer(release("v0.2.0", url = "https://github.com/nghorbani/led-badge/releases/../../other"), installed = "0.1.4")!!
+        assertEquals("https://github.com/nghorbani/led-badge/releases/tag/v0.2.0", sneaky.url)
+    }
+
+    @Test
+    fun aCheckIsDueOncePerDayAndAfterTheClockMovesBack() {
+        assertTrue(UpdateSchedule(lastAttempt = null).isDue(now = 5))
+        assertFalse(UpdateSchedule(lastAttempt = 1000).isDue(now = 1000 + day - 1))
+        assertTrue(UpdateSchedule(lastAttempt = 1000).isDue(now = 1000 + day))
+        assertTrue(UpdateSchedule(lastAttempt = 10 * day).isDue(now = day))
+    }
+
+    @Test
+    fun theServersRetryTimeDefersTheNextCheck() {
+        val s = UpdateSchedule(lastAttempt = 0, notBefore = 3 * day)
+        assertFalse(s.isDue(now = 2 * day))
+        assertTrue(s.isDue(now = 3 * day))
+        assertEquals(1000L + 120_000, Releases.retryAt(429, mapOf("retry-after" to "120"), now = 1000))
+        assertEquals(1_800_000_000_000L, Releases.retryAt(403, mapOf("x-ratelimit-remaining" to "0", "x-ratelimit-reset" to "1800000000"), now = 1000))
+        assertNull(Releases.retryAt(200, mapOf("retry-after" to "120"), now = 1000))
+        assertNull(Releases.retryAt(403, emptyMap(), now = 1000))
+    }
+
+    private class FakeState(var schedule: UpdateSchedule = UpdateSchedule(null)) : UpdateStateStore {
+        override fun read() = schedule
+        override fun write(schedule: UpdateSchedule) {
+            this.schedule = schedule
+        }
+    }
+
+    private class FakeSource(open: Boolean = true, val reply: () -> HttpReply) : ReleaseSource {
+        var calls = 0
+        val gate = CompletableDeferred<Unit>().apply { if (open) complete(Unit) }
+        override suspend fun latest(): HttpReply {
+            calls++
+            gate.await()
+            return reply()
+        }
+    }
+
+    @Test
+    fun aCheckRecordsTheAttemptAndReturnsTheOffer() = runTest {
+        val state = FakeState()
+        val source = FakeSource { HttpReply(200, emptyMap(), release("v0.2.0")) }
+        val checker = UpdateChecker(source, state, installed = "0.1.4", clock = { 7 * day })
+        assertEquals("0.2.0", checker.checkIfDue()?.version)
+        assertEquals(7 * day, state.schedule.lastAttempt)
+        assertNull(checker.checkIfDue())
+        assertEquals(1, source.calls)
+    }
+
+    @Test
+    fun aFailedRequestShowsNothingAndWaitsADay() = runTest {
+        val state = FakeState()
+        val source = FakeSource { throw java.io.IOException("offline") }
+        val checker = UpdateChecker(source, state, installed = "0.1.4", clock = { 7 * day })
+        assertNull(checker.checkIfDue())
+        assertEquals(7 * day, state.schedule.lastAttempt)
+    }
+
+    @Test
+    fun aRateLimitedReplyStoresTheRetryTime() = runTest {
+        val state = FakeState()
+        val source = FakeSource { HttpReply(429, mapOf("Retry-After" to "3600"), "") }
+        val checker = UpdateChecker(source, state, installed = "0.1.4", clock = { 7 * day })
+        assertNull(checker.checkIfDue())
+        assertEquals(7 * day + 3_600_000, state.schedule.notBefore)
+    }
+
+    @Test
+    fun concurrentTriggersShareOneRequest() = runTest {
+        val state = FakeState()
+        val source = FakeSource(open = false) { HttpReply(200, emptyMap(), release("v0.2.0")) }
+        val checker = UpdateChecker(source, state, installed = "0.1.4", clock = { 7 * day })
+        val pending = List(3) { async { checker.checkIfDue() } }
+        runCurrent()
+        source.gate.complete(Unit)
+        val results = pending.awaitAll()
+        assertEquals(1, source.calls)
+        assertEquals(listOf("0.2.0", "0.2.0", "0.2.0"), results.map { it?.version })
+    }
+}
