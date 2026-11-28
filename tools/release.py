@@ -13,6 +13,7 @@ After the upload it downloads the asset again and compares its SHA-256.
 
 import argparse
 import hashlib
+import os
 import re
 import shutil
 import subprocess
@@ -159,9 +160,14 @@ def apk_paths():
 
 
 def build_tools():
-    sdk = local_properties().get("sdk.dir") or ""
-    versions = sorted((Path(sdk) / "build-tools").iterdir(), key=lambda p: tuple(
-        int(x) for x in re.findall(r"\d+", p.name)))
+    """The newest build-tools folder of the SDK Gradle uses: sdk.dir, else ANDROID_HOME."""
+    sdk = (local_properties().get("sdk.dir") or os.environ.get("ANDROID_HOME")
+           or os.environ.get("ANDROID_SDK_ROOT"))
+    folder = Path(sdk) / "build-tools" if sdk else None
+    versions = sorted(folder.iterdir(), key=lambda p: tuple(int(x) for x in re.findall(r"\d+", p.name))) \
+        if folder and folder.is_dir() else []
+    if not versions:
+        raise SystemExit("no Android build-tools found: set sdk.dir in local.properties or ANDROID_HOME")
     return versions[-1]
 
 
@@ -269,6 +275,7 @@ def main():
     if hits:
         raise SystemExit(f"notes or title contain private text or dash punctuation on lines {hits}")
 
+    build_tools()  # stop before the long build when the SDK cannot be found
     gradlew = "gradlew.bat" if sys.platform == "win32" else "./gradlew"
     run(str(REPO / gradlew) if sys.platform == "win32" else gradlew, "clean", ":app:assembleRelease",
         "--console=plain", "-q", capture=False)
@@ -282,6 +289,8 @@ def main():
         print("dry run: no tag, no release")
         return
 
+    # The build took minutes: read the tag and release state again before acting on it.
+    plan = tag_plan(tag, *tag_state(tag), head, released=release_tag(tag) is not None)
     if plan == "create":
         run("git", "tag", "-a", tag, "-m", title, head)
     if plan in ("create", "push"):

@@ -19,6 +19,15 @@ def test_every_bank_matches_its_golden_image(set_name):
         assert slot_canvas(slot).px == png_rows(GOLDEN / set_name / f"slot{i}.png"), f"bank {i}"
 
 
+def test_every_set_fits_the_badge(set_name):
+    slots = SETS[set_name]()
+    assert sum(device.encode(slot_canvas(s))[1] for s in slots) <= device.MAX_BYTECOLS
+    for i, slot in enumerate(slots, 1):
+        if slot.mode != "scroll":
+            width = slot_canvas(slot).w
+            assert width % 48 == 0 and width // 48 <= device.MAX_FRAMES, f"bank {i}"
+
+
 def test_byte_columns_per_set():
     totals = {name: sum(device.encode(slot_canvas(s))[1] for s in SETS[name]()) for name in "AB"}
     assert totals == {"A": 625, "B": 636}

@@ -13,7 +13,11 @@ from badge.gfx import Canvas, hstack, text
 from badge.layout import FRAME_W
 from badge.scenes import MODE, SETS, slot_canvas
 
-RULER_W = 200  # width of each scroll-speed ruler; one pass shows RULER_W + 44 columns
+RULER_W = 200  # width of each scroll-speed ruler
+LABEL_X = 2  # where the S1..S8 label starts on its ruler
+# Columns the strip moves from the label's first column entering on the right (display column 43)
+# until the line's last column has left on the left.
+SCROLL_PASS = (RULER_W - 1) - LABEL_X + 44
 
 
 @dataclass
@@ -46,7 +50,7 @@ def ruler(label):
     r = Canvas(RULER_W).hline(0, RULER_W - 1, 10)
     for x in range(20, RULER_W, 10):
         r.vline(x, 4 if x % 50 == 0 else 8, 9)
-    return r.paste(text(label), 2)
+    return r.paste(text(label), LABEL_X)
 
 
 def wide_strip():
@@ -70,7 +74,8 @@ def blink_border():
         blink=[True, False, True, False, False, False, False, False],
         border=[False, True, True, False, False, False, False, False],
         look_for="Select M1 to M4: does BLINK blink, does BORDER get a border, does BOTH do both? "
-                 "If a different bank reacts, the bit order is reversed.")
+                 "If none of them reacts, check M5 to M8: with the bit order reversed, 8 and 6 blink "
+                 "and 7 and 6 get a border.")
 
 
 def hidden_columns():
@@ -78,16 +83,16 @@ def hidden_columns():
     return Calibration(
         frames, [5] * 8, list(range(1, 9)),
         look_for="Select M1 to M8 (animation at speeds 1 to 8). Left and right edge: which staircase "
-                 "steps (heights 11, 9, 7, 5 from the outside) are visible? Time frames 0 to 9 at each "
-                 "speed for the frames-per-second table.")
+                 "steps (heights 11, 9, 7, 5 from the outside) are visible? At each speed, time from "
+                 "frame 0 appearing to frame 9 appearing: frames per second = 9 / seconds.")
 
 
 def scroll_speed():
     return Calibration(
         [ruler(f"S{s}") for s in range(1, 9)], [0] * 8, list(range(1, 9)),
-        look_for=f"Select M1 to M8 (scroll at speeds 1 to 8). Time one pass of the label S1..S8 from "
-                 f"entering on the right to leaving on the left: columns per second = "
-                 f"{RULER_W + 44} / seconds.")
+        look_for=f"Select M1 to M8 (scroll at speeds 1 to 8). Time from the label S1..S8 appearing on "
+                 f"the right until the end of the line under it has left on the left: columns per "
+                 f"second = {SCROLL_PASS} / seconds.")
 
 
 def wide_effects():

@@ -55,6 +55,25 @@ def test_scroll_speed_has_one_equal_ruler_per_speed():
     assert {c.w for c in cal.canvases} == {upload.RULER_W}
 
 
+def test_scroll_speed_names_the_distance_it_asks_to_time():
+    cal = upload.calibration("scroll-speed")
+    ruler = cal.canvases[0]
+    label_start = min(x for x in range(ruler.w) if any(ruler.px[y][x] for y in range(10)))
+    line_end = max(x for x in range(ruler.w) if ruler.px[10][x])
+    # The label's first column enters at display column 43; the line's last column leaves column 0.
+    distance = line_end - label_start + 44
+    assert "until the end of the line under it has left on the left" in cal.look_for
+    assert f"columns per second = {distance} / seconds" in cal.look_for
+
+
+def test_hidden_columns_says_how_to_turn_the_time_into_frames_per_second():
+    assert "frames per second = 9 / seconds" in upload.calibration("hidden-columns").look_for
+
+
+def test_blink_border_says_where_to_look_when_the_bit_order_is_reversed():
+    assert "M5 to M8" in upload.calibration("blink-border").look_for
+
+
 def test_wide_effects_sends_88_px_to_each_reveal_mode():
     cal = upload.calibration("wide-effects")
     assert cal.modes[:4] == [8, 7, 6, 4]

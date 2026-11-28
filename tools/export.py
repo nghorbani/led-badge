@@ -3,8 +3,8 @@
     uv run python export.py           write the files
     uv run python export.py --check   exit 1 if a committed file differs from a fresh export
 
-The app reads the JSON from core/src/main/resources/badge; the header vectors in fixtures/ pin the
-Kotlin header to this one.
+The app reads the JSON from core/src/main/resources/badge; the header vectors in fixtures/ hold this
+header for every mode, speed, brightness, blink and border case, for the app's header test to come.
 """
 
 import argparse

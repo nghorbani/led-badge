@@ -173,6 +173,22 @@ def test_read_patterns_refuses_a_file_without_patterns(tmp_path):
         release.read_patterns(tmp_path)
 
 
+def test_build_tools_come_from_android_home_without_sdk_dir(tmp_path, monkeypatch):
+    for version in ("35.0.0", "37.0.0", "36.1.0"):
+        (tmp_path / "build-tools" / version).mkdir(parents=True)
+    monkeypatch.setattr(release, "local_properties", dict)
+    monkeypatch.setenv("ANDROID_HOME", str(tmp_path))
+    assert release.build_tools().name == "37.0.0"
+
+
+def test_build_tools_explain_a_missing_sdk(monkeypatch):
+    monkeypatch.setattr(release, "local_properties", dict)
+    monkeypatch.delenv("ANDROID_HOME", raising=False)
+    monkeypatch.delenv("ANDROID_SDK_ROOT", raising=False)
+    with pytest.raises(SystemExit, match="sdk.dir"):
+        release.build_tools()
+
+
 def test_apk_scan_without_patterns_finds_nothing(tmp_path):
     apk = tmp_path / "app.apk"
     with zipfile.ZipFile(apk, "w") as z:
