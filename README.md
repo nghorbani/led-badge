@@ -10,7 +10,7 @@ Berrybase LED Name Tag. Bluetooth badges are not supported.
 
 ## Status
 
-Work in progress. Version 0.1 is a USB test: it shows what the phone sees of the badge and sends
+Work in progress. Version 0.1.1 is a USB test: it shows what the phone sees of the badge and sends
 the bundled set A (eight banks) to it. The editor follows.
 
 ## Install
@@ -27,7 +27,7 @@ bb8a4e5e83095fe41377f2ab181c61cd384a69df498495ea748ac0d8a31bcc3f
 ```
 
 ```powershell
-& "$env:ANDROID_HOME\build-tools\37.0.0\apksigner.bat" verify --print-certs BadgeStudio-0.1.0.apk
+& "$env:ANDROID_HOME\build-tools\37.0.0\apksigner.bat" verify --print-certs BadgeStudio-0.1.1.apk
 ```
 
 ## Using the USB test
@@ -38,15 +38,17 @@ bb8a4e5e83095fe41377f2ab181c61cd384a69df498495ea748ac0d8a31bcc3f
    `M1-8` shows; it then loops through the eight banks.
 
 The diagnostics card lists the phone model, Android version and the badge's USB interfaces and
-endpoints. After each send, a second card shows the timeline: how long each block took, which
-block failed, when the badge dropped off the bus and anything it sent back. If sending fails, a
-screenshot of both cards helps.
+endpoints. After each send, a second card shows the timeline: block timings (a run of good blocks
+is one line with its fastest and slowest time), which block failed, when the badge dropped off
+the bus, and the first bytes of up to ten replies from the badge. If sending fails, a screenshot
+of both cards helps.
 
-The app keeps a read pending on the badge's IN endpoint during every send. To write to the badge,
-Android has to detach the system's HID driver, and without that driver nothing reads what the
-badge sends back; on the first phone tested, the badge then restarted at block 3 of 109. Two
+By default the app keeps a read pending on the badge's IN endpoint during a send. To write to the
+badge, Android has to detach the system's HID driver, and without that driver nothing reads what
+the badge sends back; on the first phone tested, the badge then restarted at block 3 of 109. Two
 switches on the test screen change how the next send talks to the badge: "Read the badge's
-replies" (on by default) and a 100 ms pause before each block.
+replies" (on by default; a badge without an IN endpoint is sent to without it) and a 100 ms pause
+before each block.
 
 ## Build
 

@@ -40,6 +40,7 @@ data class NoteEvent(override val atMs: Long, val text: String) : TraceEvent
 class SendTrace(val options: SendOptions, private val clock: () -> Long = { System.nanoTime() / 1_000_000 }) {
     private val start = clock()
     private val events = mutableListOf<TraceEvent>()
+    private var replies = 0
 
     fun now(): Long = clock() - start
 
@@ -53,10 +54,14 @@ class SendTrace(val options: SendOptions, private val clock: () -> Long = { Syst
         events += DetachEvent(now())
     }
 
+    /** Keeps the first [MAX_KEPT_REPLIES] replies and counts the rest, so a flood cannot fill memory. */
     @Synchronized
     fun reply(bytes: ByteArray) {
-        events += ReplyEvent(now(), bytes.toList())
+        if (++replies <= MAX_KEPT_REPLIES) events += ReplyEvent(now(), bytes.toList())
     }
+
+    @Synchronized
+    private fun replyCount(): Int = replies
 
     @Synchronized
     fun note(text: String) {
@@ -71,7 +76,8 @@ class SendTrace(val options: SendOptions, private val clock: () -> Long = { Syst
         val pause = if (options.pauseMs == 0L) "none" else "${options.pauseMs} ms"
         val out = mutableListOf("Pause before each block: $pause. Read replies: ${if (options.readReplies) "on" else "off"}.")
         val okRun = mutableListOf<BlockEvent>()
-        var replies = 0
+        val totalReplies = replyCount()
+        var shown = 0
         fun flushRun() {
             if (okRun.isNotEmpty()) out += okRunLine(okRun)
             okRun.clear()
@@ -83,15 +89,18 @@ class SendTrace(val options: SendOptions, private val clock: () -> Long = { Syst
             }
             flushRun()
             when (event) {
-                is BlockEvent -> out += "Block ${event.number} failed (${event.error ?: "returned ${event.result}"}) " +
-                    "at ${event.atMs} ms after ${event.durationMs} ms"
+                is BlockEvent -> out += "Block ${event.number} failed (${event.error ?: "returned ${event.result}"}): " +
+                    "started at ${event.atMs} ms, took ${event.durationMs} ms"
                 is DetachEvent -> out += "Badge detached at ${event.atMs} ms"
-                is ReplyEvent -> if (++replies <= MAX_REPLY_LINES) out += replyLine(event)
+                is ReplyEvent -> if (shown < MAX_REPLY_LINES) {
+                    out += replyLine(event)
+                    shown++
+                }
                 is NoteEvent -> out += event.text
             }
         }
         flushRun()
-        if (replies > MAX_REPLY_LINES) out += "${replies - MAX_REPLY_LINES} more replies"
+        if (totalReplies > shown) out += "${totalReplies - shown} more replies"
         return out
     }
 
@@ -113,6 +122,7 @@ class SendTrace(val options: SendOptions, private val clock: () -> Long = { Syst
 
     private companion object {
         const val MAX_REPLY_LINES = 10
+        const val MAX_KEPT_REPLIES = 50
         const val REPLY_BYTES_SHOWN = 8
     }
 }

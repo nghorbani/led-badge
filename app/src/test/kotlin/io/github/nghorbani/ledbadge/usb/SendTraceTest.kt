@@ -27,7 +27,7 @@ class SendTraceTest {
             listOf(
                 "Pause before each block: none. Read replies: off.",
                 "Blocks 1-2 ok from 0 ms, 1 to 2 ms each",
-                "Block 3 failed (returned -1) at 3 ms after 1000 ms",
+                "Block 3 failed (returned -1): started at 3 ms, took 1000 ms",
                 "Badge detached at 1004 ms",
             ),
             trace.lines(),
@@ -43,10 +43,19 @@ class SendTraceTest {
             listOf(
                 "Pause before each block: 100 ms. Read replies: on.",
                 "Block 1 ok at 100 ms, 1 ms",
-                "Block 2 failed (IllegalStateException) at 201 ms after 0 ms",
+                "Block 2 failed (IllegalStateException): started at 201 ms, took 0 ms",
             ),
             trace.lines(),
         )
+    }
+
+    @Test
+    fun keepsTheFirst50RepliesAndCountsTheRest() {
+        // A badge that floods replies for the whole transfer must not fill the phone's memory.
+        val trace = trace(SendOptions(readReplies = true))
+        repeat(1000) { trace.reply(byteArrayOf(1)) }
+        assertEquals(50, trace.events().filterIsInstance<ReplyEvent>().size)
+        assertEquals("990 more replies", trace.lines().last())
     }
 
     @Test

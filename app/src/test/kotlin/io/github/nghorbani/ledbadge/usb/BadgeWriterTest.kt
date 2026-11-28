@@ -3,6 +3,7 @@ package io.github.nghorbani.ledbadge.usb
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -213,5 +214,89 @@ class BadgeWriterTest {
         BadgeWriter.write(blocks, conn, trace = trace)
         assertEquals(0, conn.reads)
         assertTrue(trace.events().contains(NoteEvent(atMs = 0, text = "The badge has no IN endpoint, so no replies were read")))
+    }
+
+    @Test
+    fun startReturnsOnlyOnceTheReaderIsRunning() {
+        val began = AtomicBoolean(false)
+        val conn = FakeConnection(hasOutEndpoint = true, hasInEndpoint = true)
+        // A slow scheduler: the reader thread only runs 100 ms after start. The first block must
+        // still not go out before a read is pending, or the badge restarts as it did on the phone.
+        val reader = ReplyReader(conn, SendTrace(SendOptions())) { body ->
+            Thread {
+                Thread.sleep(100)
+                began.set(true)
+                body.run()
+            }
+        }
+        reader.start()
+        assertTrue(began.get())
+        reader.stop()
+    }
+
+    @Test
+    fun closesTheConnectionEvenWhenStoppingTheReaderIsInterrupted() {
+        val conn = FakeConnection(
+            hasOutEndpoint = true,
+            hasInEndpoint = true,
+            onWrite = { if (it == 5) Thread.currentThread().interrupt() },
+        )
+        val thrown = runCatching { BadgeWriter.write(blocks, conn) }.exceptionOrNull()
+        Thread.interrupted() // clear the flag for the tests that follow
+        assertTrue(thrown is InterruptedException)
+        assertEquals(1, conn.closed)
+    }
+
+    @Test
+    fun shortSetReportWriteStopsAtThatBlock() {
+        val conn = FakeConnection(hasOutEndpoint = false, failAt = 3)
+        val outcome = BadgeWriter.write(blocks, conn)
+        assertEquals(WriteOutcome.Failed(block = 3, total = 5), outcome)
+        assertEquals(3, conn.setReportWrites.size)
+        assertEquals(1, conn.closed)
+    }
+
+    @Test
+    fun anExceptionFromSetReportFailsThatBlockAndIsRecordedByName() {
+        val trace = SendTrace(SendOptions())
+        val outcome = BadgeWriter.write(blocks, FakeConnection(hasOutEndpoint = false, throwAt = 2), trace = trace)
+        assertEquals(WriteOutcome.Failed(block = 2, total = 5), outcome)
+        assertEquals("IllegalStateException", trace.events().filterIsInstance<BlockEvent>().last().error)
+    }
+
+    @Test
+    fun notesWhenTheBadgeStaysAttachedAfterAFailure() {
+        var now = 0L
+        val trace = SendTrace(SendOptions()) { now }
+        var polls = 0
+        BadgeWriter.awaitDetach(isUnplugged = { false }, trace = trace, sleep = { now += it; polls++ })
+        assertEquals(75, polls)
+        assertEquals(listOf(NoteEvent(atMs = 1500, text = "Badge still attached 1500 ms after the failure")), trace.events())
+    }
+
+    @Test
+    fun stopsWaitingOnceTheBadgeDetaches() {
+        var now = 0L
+        val trace = SendTrace(SendOptions()) { now }
+        var polls = 0
+        BadgeWriter.awaitDetach(isUnplugged = { polls >= 3 }, trace = trace, sleep = { now += it; polls++ })
+        assertEquals(3, polls)
+        assertTrue(trace.events().isEmpty())
+    }
+
+    @Test
+    fun closingTheScreenStopsTheDetachWait() {
+        var checks = 0
+        var polls = 0
+        val thrown = runCatching {
+            BadgeWriter.awaitDetach(
+                isUnplugged = { false },
+                trace = SendTrace(SendOptions()),
+                ensureActive = { if (++checks == 2) throw CancellationException("screen closed") },
+                sleep = { polls++ },
+            )
+        }.exceptionOrNull()
+        assertTrue(thrown is CancellationException)
+        assertEquals(1, polls)
     }
 }

@@ -1,5 +1,8 @@
 package io.github.nghorbani.ledbadge.usb
 
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
 /** The one USB connection to the badge's HID interface that a send needs. */
 interface BadgeConnection {
     /** True when the HID interface has an interrupt (or bulk) OUT endpoint. */
@@ -85,23 +88,61 @@ object BadgeWriter {
             }
             return WriteOutcome.Done(blocks.size, viaSetReport)
         } finally {
-            // The reader must stop before the connection it reads from goes away.
-            reader?.stop()
-            connection.close()
+            // The reader must stop before the connection it reads from goes away, and the
+            // connection closes even when stopping the reader throws.
+            try {
+                reader?.stop()
+            } finally {
+                connection.close()
+            }
         }
     }
+
+    /**
+     * After a failed block, waits up to [waitMs] for the badge to drop off the bus, so the log
+     * tells a badge that restarted from one that stopped answering. [ensureActive] runs before
+     * each poll, so closing the screen ends the wait.
+     */
+    fun awaitDetach(
+        isUnplugged: () -> Boolean,
+        trace: SendTrace,
+        ensureActive: () -> Unit = {},
+        sleep: (Long) -> Unit = Thread::sleep,
+        waitMs: Long = DETACH_WAIT_MS,
+    ) {
+        val deadline = trace.now() + waitMs
+        while (!isUnplugged() && trace.now() < deadline) {
+            ensureActive()
+            sleep(DETACH_POLL_MS)
+        }
+        if (!isUnplugged()) trace.note("Badge still attached $waitMs ms after the failure")
+    }
+
+    private const val DETACH_WAIT_MS = 1500L
+    private const val DETACH_POLL_MS = 20L
 }
 
 /**
  * Keeps one read pending on the IN endpoint while blocks go out, the way the laptop's HID driver
  * polls it, and records whatever the badge sends back.
  */
-class ReplyReader(private val connection: BadgeConnection, private val trace: SendTrace) {
+class ReplyReader(
+    private val connection: BadgeConnection,
+    private val trace: SendTrace,
+    newThread: (Runnable) -> Thread = { Thread(it, "badge-replies").apply { isDaemon = true } },
+) {
     @Volatile
     private var running = true
-    private val thread = Thread(::readUntilStopped, "badge-replies").apply { isDaemon = true }
+    private val reading = CountDownLatch(1)
+    private val thread = newThread(Runnable(::readUntilStopped))
 
-    fun start() = thread.start()
+    /** Returns once the reader is about to issue its first read, so no block goes out unread. */
+    fun start() {
+        thread.start()
+        if (!reading.await(START_WAIT_MS, TimeUnit.MILLISECONDS)) {
+            trace.note("The reply reader did not start within $START_WAIT_MS ms")
+        }
+    }
 
     fun stop() {
         running = false
@@ -110,6 +151,7 @@ class ReplyReader(private val connection: BadgeConnection, private val trace: Se
 
     private fun readUntilStopped() {
         val buffer = ByteArray(REPORT_SIZE)
+        reading.countDown()
         while (running) {
             val read = try {
                 connection.readFromEndpoint(buffer, READ_TIMEOUT_MS)
@@ -129,6 +171,7 @@ class ReplyReader(private val connection: BadgeConnection, private val trace: Se
         const val REPORT_SIZE = 64
         const val READ_TIMEOUT_MS = 50
         const val IDLE_MS = 2L
+        const val START_WAIT_MS = 1000L
         const val STOP_WAIT_MS = 1000L
     }
 }

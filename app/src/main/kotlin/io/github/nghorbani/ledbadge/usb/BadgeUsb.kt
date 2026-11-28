@@ -111,7 +111,9 @@ class BadgeUsb(private val context: Context) {
                 blocks, connection, trace,
                 isUnplugged = unplugged::get, ensureActive = ensureActive, onProgress = onProgress,
             )
-            if (outcome is WriteOutcome.Failed) waitForDetach(unplugged, trace)
+            if (outcome is WriteOutcome.Failed) {
+                BadgeWriter.awaitDetach(isUnplugged = unplugged::get, trace = trace, ensureActive = ensureActive)
+            }
             return when (outcome) {
                 is WriteOutcome.Done -> SendResult.Sent(outcome.blocks, outcome.viaSetReport)
                 is WriteOutcome.Failed -> SendResult.Error(SendError.WriteFailed(outcome.block, outcome.total))
@@ -120,16 +122,6 @@ class BadgeUsb(private val context: Context) {
         } finally {
             context.unregisterReceiver(detachReceiver)
         }
-    }
-
-    /**
-     * A badge that restarts drops off the bus a moment after its last block fails. Waiting briefly
-     * for the detach broadcast lets the log tell a restart from a badge that stopped answering.
-     */
-    private fun waitForDetach(unplugged: AtomicBoolean, trace: SendTrace) {
-        val deadline = trace.now() + DETACH_WAIT_MS
-        while (!unplugged.get() && trace.now() < deadline) Thread.sleep(DETACH_POLL_MS)
-        if (!unplugged.get()) trace.note("Badge still attached $DETACH_WAIT_MS ms after the failure")
     }
 
     private suspend fun requestPermission(usb: UsbManager, device: UsbDevice): Boolean =
@@ -154,8 +146,6 @@ class BadgeUsb(private val context: Context) {
 
     companion object {
         private const val ACTION_USB_PERMISSION = "io.github.nghorbani.ledbadge.USB_PERMISSION"
-        private const val DETACH_WAIT_MS = 1500L
-        private const val DETACH_POLL_MS = 20L
 
         fun isBadge(device: UsbDevice): Boolean =
             device.vendorId == BadgeProtocol.VENDOR_ID && device.productId == BadgeProtocol.PRODUCT_ID
