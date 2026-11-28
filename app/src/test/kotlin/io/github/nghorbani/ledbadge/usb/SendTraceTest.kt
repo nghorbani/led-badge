@@ -50,11 +50,11 @@ class SendTraceTest {
     }
 
     @Test
-    fun keepsTheFirst50RepliesAndCountsTheRest() {
+    fun keepsOnlyTheRepliesItShowsAndCountsTheRest() {
         // A badge that floods replies for the whole transfer must not fill the phone's memory.
         val trace = trace(SendOptions(readReplies = true))
         repeat(1000) { trace.reply(byteArrayOf(1)) }
-        assertEquals(50, trace.events().filterIsInstance<ReplyEvent>().size)
+        assertEquals(10, trace.events().filterIsInstance<ReplyEvent>().size)
         assertEquals("990 more replies", trace.lines().last())
     }
 

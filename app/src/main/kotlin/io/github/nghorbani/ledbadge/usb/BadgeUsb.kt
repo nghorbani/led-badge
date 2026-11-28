@@ -171,10 +171,13 @@ class AndroidBadgeConnection private constructor(
     override val hasOutEndpoint: Boolean get() = outEndpoint != null
     override val hasInEndpoint: Boolean get() = inEndpoint != null
 
+    // Threading: one thread writes (bulkTransfer or controlTransfer) while one reader thread
+    // queues and waits for the IN request; only that thread calls requestWait, as Android
+    // requires. Android's own USB MIDI code splits a connection the same way.
     // One request on the IN endpoint, queued again after each reply, like the HID driver's read.
     @Volatile
     private var inRequest: UsbRequest? = null
-    private val inBuffer: ByteBuffer = ByteBuffer.allocateDirect(REPORT_SIZE)
+    private val inBuffer: ByteBuffer = ByteBuffer.allocateDirect(inEndpoint?.maxPacketSize ?: 0)
 
     // bulkTransfer also drives interrupt endpoints on Android (usbfs picks the transfer type).
     override fun writeToEndpoint(block: ByteArray, timeoutMs: Int): Int =
@@ -227,7 +230,6 @@ class AndroidBadgeConnection private constructor(
     }
 
     companion object {
-        private const val REPORT_SIZE = 64
         private const val REQUEST_TYPE_CLASS_INTERFACE_OUT = 0x21
         private const val HID_SET_REPORT = 0x09
         private const val OUTPUT_REPORT_0 = 0x0200

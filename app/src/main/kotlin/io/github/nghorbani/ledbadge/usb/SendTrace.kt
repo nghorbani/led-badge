@@ -54,10 +54,10 @@ class SendTrace(val options: SendOptions, private val clock: () -> Long = { Syst
         events += DetachEvent(now())
     }
 
-    /** Keeps the first [MAX_KEPT_REPLIES] replies and counts the rest, so a flood cannot fill memory. */
+    /** Keeps the first [MAX_REPLY_LINES] replies, the ones the log shows, and counts the rest. */
     @Synchronized
     fun reply(bytes: ByteArray) {
-        if (++replies <= MAX_KEPT_REPLIES) events += ReplyEvent(now(), bytes.toList())
+        if (++replies <= MAX_REPLY_LINES) events += ReplyEvent(now(), bytes.toList())
     }
 
     @Synchronized
@@ -87,8 +87,6 @@ class SendTrace(val options: SendOptions, private val clock: () -> Long = { Syst
                 okRun += event
                 continue
             }
-            // A reply past the shown ones is only counted; it must not split a run of good blocks.
-            if (event is ReplyEvent && shown >= MAX_REPLY_LINES) continue
             flushRun()
             when (event) {
                 is BlockEvent -> out += "Block ${event.number} failed (${event.error ?: "returned ${event.result}"}): " +
@@ -124,7 +122,6 @@ class SendTrace(val options: SendOptions, private val clock: () -> Long = { Syst
 
     private companion object {
         const val MAX_REPLY_LINES = 10
-        const val MAX_KEPT_REPLIES = 50
         const val REPLY_BYTES_SHOWN = 8
     }
 }

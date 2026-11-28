@@ -131,7 +131,7 @@ object BadgeWriter {
             ensureActive()
             sleep(DETACH_POLL_MS)
         }
-        if (!isUnplugged()) trace.note("Badge still attached $waitMs ms after the failure")
+        if (!isUnplugged()) trace.note("Badge still attached at ${trace.now()} ms")
     }
 
     private const val DETACH_WAIT_MS = 1500L
@@ -188,8 +188,9 @@ class ReplyReader(
         }
     }
 
+    private var failedReads = 0 // only touched by the reader thread
+
     private fun collectUntilStopped() {
-        var failedReads = 0
         try {
             while (running) {
                 val result = try {
@@ -200,7 +201,12 @@ class ReplyReader(
                 when (result) {
                     ReadResult.Timeout -> Unit // the read stays queued
                     is ReadResult.Reply -> {
-                        if (result.bytes.isNotEmpty()) trace.reply(result.bytes)
+                        if (result.bytes.isNotEmpty()) {
+                            trace.reply(result.bytes)
+                        } else {
+                            // An empty completion carries nothing; a short rest keeps a stream of them from spinning.
+                            Thread.sleep(IDLE_MS)
+                        }
                         if (running && !queueNext()) return
                     }
                     ReadResult.Failed -> {
@@ -211,9 +217,18 @@ class ReplyReader(
                     }
                 }
             }
+            // stop() cancelled the queued read. Collect it once, so a reply that arrived just
+            // before the stop still reaches the log.
+            val last = try {
+                connection.awaitRead(WAIT_MS)
+            } catch (e: RuntimeException) {
+                ReadResult.Failed
+            }
+            if (last is ReadResult.Reply && last.bytes.isNotEmpty()) trace.reply(last.bytes)
         } catch (e: Exception) {
             trace.note("The reply reader stopped: ${e.javaClass.simpleName}")
         } finally {
+            if (failedReads > 1) trace.note("$failedReads reads on the badge's IN endpoint failed")
             synchronized(lock) {
                 exited = true
                 if (closeOnExit) connection.close()

@@ -62,20 +62,22 @@ class BadgeWriterTest {
 
         override fun awaitRead(timeoutMs: Long): ReadResult {
             onAwait()
-            if (cancelled) {
-                cancelled = false
-                pending = false
-                return ReadResult.Reply(ByteArray(0))
-            }
             if (failedReads > 0) {
                 failedReads--
                 pending = false
                 return ReadResult.Failed
             }
+            // A reply in the queue has already arrived: a later cancel does not take it back.
             val reply = if (pending) replies.poll() else null
             if (reply != null) {
                 pending = false
+                cancelled = false
                 return ReadResult.Reply(reply)
+            }
+            if (cancelled) {
+                cancelled = false
+                pending = false
+                return ReadResult.Reply(ByteArray(0))
             }
             Thread.sleep(1)
             return ReadResult.Timeout
@@ -245,7 +247,14 @@ class BadgeWriterTest {
             replies = listOf(byteArrayOf(0x55, 0x66)),
             onWrite = { if (it == 5) taken.await(2, TimeUnit.SECONDS) },
         )
-        val probe = Thread { while (conn.replies.isNotEmpty() || conn.queued < 2) Thread.sleep(1); taken.countDown() }.apply { start() }
+        val probe = Thread {
+            val deadline = System.nanoTime() + 2_000_000_000L
+            while ((conn.replies.isNotEmpty() || conn.queued < 2) && System.nanoTime() < deadline) Thread.sleep(1)
+            taken.countDown()
+        }.apply {
+            isDaemon = true
+            start()
+        }
         val trace = SendTrace(SendOptions())
         val outcome = BadgeWriter.write(blocks, conn, trace = trace)
         probe.join(2000)
@@ -298,7 +307,23 @@ class BadgeWriterTest {
         assertTrue(waitUntil { conn.queued >= 4 })
         assertTrue(reader.stop())
         val notes = trace.events().filterIsInstance<NoteEvent>().map { it.text }
-        assertEquals(listOf("A read on the badge's IN endpoint failed"), notes)
+        assertEquals(listOf("A read on the badge's IN endpoint failed", "3 reads on the badge's IN endpoint failed"), notes)
+    }
+
+    @Test
+    fun aReplyThatArrivesJustBeforeTheStopStillReachesTheLog() {
+        val conn = FakeConnection(hasOutEndpoint = true, hasInEndpoint = true, replies = listOf(byteArrayOf(0x42)))
+        val trace = SendTrace(SendOptions())
+        // A slow scheduler: the reader thread only runs after stop() has already been called.
+        val reader = ReplyReader(conn, trace) { body ->
+            Thread {
+                Thread.sleep(100)
+                body.run()
+            }
+        }
+        assertTrue(reader.start())
+        assertTrue(reader.stop())
+        assertEquals(listOf(listOf<Byte>(0x42)), trace.events().filterIsInstance<ReplyEvent>().map { it.bytes })
     }
 
     @Test
@@ -375,7 +400,7 @@ class BadgeWriterTest {
         var polls = 0
         BadgeWriter.awaitDetach(isUnplugged = { false }, trace = trace, sleep = { now += it; polls++ })
         assertEquals(75, polls)
-        assertEquals(listOf(NoteEvent(atMs = 1500, text = "Badge still attached 1500 ms after the failure")), trace.events())
+        assertEquals(listOf(NoteEvent(atMs = 1500, text = "Badge still attached at 1500 ms")), trace.events())
     }
 
     @Test
