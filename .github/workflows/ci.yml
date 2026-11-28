@@ -9,6 +9,27 @@ permissions:
   contents: read
 
 jobs:
+  tools:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: tools
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.8.24"
+          python-version: "3.13"
+      - name: Install from the lock file
+        run: uv sync --locked
+      - name: Tests
+        run: uv run pytest -q
+      - name: Lint
+        run: uv run ruff check .
+      - name: Exported assets are current
+        run: uv run python export.py --check
+
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 30

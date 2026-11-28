@@ -1,0 +1,1573 @@
+{
+ "version": 1,
+ "vectors": [
+  {
+   "name": "mode0-speed1",
+   "lengths": [
+    10,
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80
+   ],
+   "modes": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "speeds": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "blink": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "border": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "brightness": 100,
+   "when": "2026-11-27T16:31:46",
+   "hex": "77616e67000000000000000000000000000a0014001e00280032003c004600500000000000001a0b1b101f2e0000000000000000000000000000000000000000"
+  },
+  {
+   "name": "mode0-speed8",
+   "lengths": [
+    10,
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80
+   ],
+   "modes": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "speeds": [
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8
+   ],
+   "blink": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "border": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "brightness": 100,
+   "when": "2026-11-27T16:31:46",
+   "hex": "77616e67000000007070707070707070000a0014001e00280032003c004600500000000000001a0b1b101f2e0000000000000000000000000000000000000000"
+  },
+  {
+   "name": "mode1-speed1",
+   "lengths": [
+    10,
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80
+   ],
+   "modes": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "speeds": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "blink": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "border": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "brightness": 100,
+   "when": "2026-11-27T16:31:46",
+   "hex": "77616e67000000000101010101010101000a0014001e00280032003c004600500000000000001a0b1b101f2e0000000000000000000000000000000000000000"
+  },
+  {
+   "name": "mode1-speed8",
+   "lengths": [
+    10,
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80
+   ],
+   "modes": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "speeds": [
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8
+   ],
+   "blink": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "border": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "brightness": 100,
+   "when": "2026-11-27T16:31:46",
+   "hex": "77616e67000000007171717171717171000a0014001e00280032003c004600500000000000001a0b1b101f2e0000000000000000000000000000000000000000"
+  },
+  {
+   "name": "mode2-speed1",
+   "lengths": [
+    10,
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80
+   ],
+   "modes": [
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2
+   ],
+   "speeds": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "blink": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "border": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "brightness": 100,
+   "when": "2026-11-27T16:31:46",
+   "hex": "77616e67000000000202020202020202000a0014001e00280032003c004600500000000000001a0b1b101f2e0000000000000000000000000000000000000000"
+  },
+  {
+   "name": "mode2-speed8",
+   "lengths": [
+    10,
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80
+   ],
+   "modes": [
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2
+   ],
+   "speeds": [
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8
+   ],
+   "blink": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "border": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "brightness": 100,
+   "when": "2026-11-27T16:31:46",
+   "hex": "77616e67000000007272727272727272000a0014001e00280032003c004600500000000000001a0b1b101f2e0000000000000000000000000000000000000000"
+  },
+  {
+   "name": "mode3-speed1",
+   "lengths": [
+    10,
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80
+   ],
+   "modes": [
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3
+   ],
+   "speeds": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "blink": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "border": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "brightness": 100,
+   "when": "2026-11-27T16:31:46",
+   "hex": "77616e67000000000303030303030303000a0014001e00280032003c004600500000000000001a0b1b101f2e0000000000000000000000000000000000000000"
+  },
+  {
+   "name": "mode3-speed8",
+   "lengths": [
+    10,
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80
+   ],
+   "modes": [
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3
+   ],
+   "speeds": [
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8
+   ],
+   "blink": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "border": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "brightness": 100,
+   "when": "2026-11-27T16:31:46",
+   "hex": "77616e67000000007373737373737373000a0014001e00280032003c004600500000000000001a0b1b101f2e0000000000000000000000000000000000000000"
+  },
+  {
+   "name": "mode4-speed1",
+   "lengths": [
+    10,
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80
+   ],
+   "modes": [
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4
+   ],
+   "speeds": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "blink": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "border": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "brightness": 100,
+   "when": "2026-11-27T16:31:46",
+   "hex": "77616e67000000000404040404040404000a0014001e00280032003c004600500000000000001a0b1b101f2e0000000000000000000000000000000000000000"
+  },
+  {
+   "name": "mode4-speed8",
+   "lengths": [
+    10,
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80
+   ],
+   "modes": [
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4
+   ],
+   "speeds": [
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8
+   ],
+   "blink": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "border": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "brightness": 100,
+   "when": "2026-11-27T16:31:46",
+   "hex": "77616e67000000007474747474747474000a0014001e00280032003c004600500000000000001a0b1b101f2e0000000000000000000000000000000000000000"
+  },
+  {
+   "name": "mode5-speed1",
+   "lengths": [
+    10,
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80
+   ],
+   "modes": [
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5
+   ],
+   "speeds": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "blink": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "border": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "brightness": 100,
+   "when": "2026-11-27T16:31:46",
+   "hex": "77616e67000000000505050505050505000a0014001e00280032003c004600500000000000001a0b1b101f2e0000000000000000000000000000000000000000"
+  },
+  {
+   "name": "mode5-speed8",
+   "lengths": [
+    10,
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80
+   ],
+   "modes": [
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5
+   ],
+   "speeds": [
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8
+   ],
+   "blink": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "border": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "brightness": 100,
+   "when": "2026-11-27T16:31:46",
+   "hex": "77616e67000000007575757575757575000a0014001e00280032003c004600500000000000001a0b1b101f2e0000000000000000000000000000000000000000"
+  },
+  {
+   "name": "mode6-speed1",
+   "lengths": [
+    10,
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80
+   ],
+   "modes": [
+    6,
+    6,
+    6,
+    6,
+    6,
+    6,
+    6,
+    6
+   ],
+   "speeds": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "blink": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "border": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "brightness": 100,
+   "when": "2026-11-27T16:31:46",
+   "hex": "77616e67000000000606060606060606000a0014001e00280032003c004600500000000000001a0b1b101f2e0000000000000000000000000000000000000000"
+  },
+  {
+   "name": "mode6-speed8",
+   "lengths": [
+    10,
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80
+   ],
+   "modes": [
+    6,
+    6,
+    6,
+    6,
+    6,
+    6,
+    6,
+    6
+   ],
+   "speeds": [
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8
+   ],
+   "blink": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "border": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "brightness": 100,
+   "when": "2026-11-27T16:31:46",
+   "hex": "77616e67000000007676767676767676000a0014001e00280032003c004600500000000000001a0b1b101f2e0000000000000000000000000000000000000000"
+  },
+  {
+   "name": "mode7-speed1",
+   "lengths": [
+    10,
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80
+   ],
+   "modes": [
+    7,
+    7,
+    7,
+    7,
+    7,
+    7,
+    7,
+    7
+   ],
+   "speeds": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "blink": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "border": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "brightness": 100,
+   "when": "2026-11-27T16:31:46",
+   "hex": "77616e67000000000707070707070707000a0014001e00280032003c004600500000000000001a0b1b101f2e0000000000000000000000000000000000000000"
+  },
+  {
+   "name": "mode7-speed8",
+   "lengths": [
+    10,
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80
+   ],
+   "modes": [
+    7,
+    7,
+    7,
+    7,
+    7,
+    7,
+    7,
+    7
+   ],
+   "speeds": [
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8
+   ],
+   "blink": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "border": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "brightness": 100,
+   "when": "2026-11-27T16:31:46",
+   "hex": "77616e67000000007777777777777777000a0014001e00280032003c004600500000000000001a0b1b101f2e0000000000000000000000000000000000000000"
+  },
+  {
+   "name": "mode8-speed1",
+   "lengths": [
+    10,
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80
+   ],
+   "modes": [
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8
+   ],
+   "speeds": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "blink": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "border": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "brightness": 100,
+   "when": "2026-11-27T16:31:46",
+   "hex": "77616e67000000000808080808080808000a0014001e00280032003c004600500000000000001a0b1b101f2e0000000000000000000000000000000000000000"
+  },
+  {
+   "name": "mode8-speed8",
+   "lengths": [
+    10,
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80
+   ],
+   "modes": [
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8
+   ],
+   "speeds": [
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8
+   ],
+   "blink": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "border": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "brightness": 100,
+   "when": "2026-11-27T16:31:46",
+   "hex": "77616e67000000007878787878787878000a0014001e00280032003c004600500000000000001a0b1b101f2e0000000000000000000000000000000000000000"
+  },
+  {
+   "name": "brightness-100",
+   "lengths": [
+    10,
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80
+   ],
+   "modes": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "speeds": [
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4
+   ],
+   "blink": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "border": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "brightness": 100,
+   "when": "2026-11-27T16:31:46",
+   "hex": "77616e67000000003030303030303030000a0014001e00280032003c004600500000000000001a0b1b101f2e0000000000000000000000000000000000000000"
+  },
+  {
+   "name": "brightness-75",
+   "lengths": [
+    10,
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80
+   ],
+   "modes": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "speeds": [
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4
+   ],
+   "blink": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "border": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "brightness": 75,
+   "when": "2026-11-27T16:31:46",
+   "hex": "77616e67001000003030303030303030000a0014001e00280032003c004600500000000000001a0b1b101f2e0000000000000000000000000000000000000000"
+  },
+  {
+   "name": "brightness-50",
+   "lengths": [
+    10,
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80
+   ],
+   "modes": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "speeds": [
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4
+   ],
+   "blink": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "border": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "brightness": 50,
+   "when": "2026-11-27T16:31:46",
+   "hex": "77616e67002000003030303030303030000a0014001e00280032003c004600500000000000001a0b1b101f2e0000000000000000000000000000000000000000"
+  },
+  {
+   "name": "brightness-25",
+   "lengths": [
+    10,
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80
+   ],
+   "modes": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "speeds": [
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4
+   ],
+   "blink": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "border": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "brightness": 25,
+   "when": "2026-11-27T16:31:46",
+   "hex": "77616e67004000003030303030303030000a0014001e00280032003c004600500000000000001a0b1b101f2e0000000000000000000000000000000000000000"
+  },
+  {
+   "name": "blink-border",
+   "lengths": [
+    10,
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80
+   ],
+   "modes": [
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4
+   ],
+   "speeds": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "blink": [
+    true,
+    false,
+    true,
+    false,
+    false,
+    false,
+    false,
+    true
+   ],
+   "border": [
+    false,
+    true,
+    true,
+    false,
+    false,
+    false,
+    true,
+    false
+   ],
+   "brightness": 100,
+   "when": "2026-11-27T16:31:46",
+   "hex": "77616e67000085460404040404040404000a0014001e00280032003c004600500000000000001a0b1b101f2e0000000000000000000000000000000000000000"
+  },
+  {
+   "name": "blink-border-all",
+   "lengths": [
+    10,
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80
+   ],
+   "modes": [
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4
+   ],
+   "speeds": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "blink": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "border": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "brightness": 100,
+   "when": "2026-11-27T16:31:46",
+   "hex": "77616e670000ffff0404040404040404000a0014001e00280032003c004600500000000000001a0b1b101f2e0000000000000000000000000000000000000000"
+  },
+  {
+   "name": "empty-banks",
+   "lengths": [
+    5,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "modes": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "speeds": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "blink": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "border": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "brightness": 100,
+   "when": "2026-11-27T16:31:46",
+   "hex": "77616e67000000000000000000000000000500000000000000000000000000000000000000001a0b1b101f2e0000000000000000000000000000000000000000"
+  },
+  {
+   "name": "mixed",
+   "lengths": [
+    738,
+    1,
+    2,
+    3,
+    0,
+    255,
+    256,
+    65535
+   ],
+   "modes": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+   ],
+   "speeds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "blink": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "border": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "brightness": 75,
+   "when": "2099-12-31T23:59:59",
+   "hex": "77616e6700100000001122334455667702e2000100020003000000ff0100ffff000000000000630c1f173b3b0000000000000000000000000000000000000000"
+  },
+  {
+   "name": "golden-A",
+   "lengths": [
+    103,
+    132,
+    83,
+    102,
+    6,
+    91,
+    102,
+    6
+   ],
+   "modes": [
+    0,
+    5,
+    0,
+    5,
+    8,
+    0,
+    5,
+    7
+   ],
+   "speeds": [
+    4,
+    3,
+    4,
+    3,
+    5,
+    4,
+    4,
+    5
+   ],
+   "blink": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "border": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "brightness": 50,
+   "when": "2026-11-27T16:31:46",
+   "hex": "77616e6700200000302530254830354700670084005300660006005b006600060000000000001a0b1b101f2e0000000000000000000000000000000000000000"
+  },
+  {
+   "name": "golden-B",
+   "lengths": [
+    94,
+    114,
+    96,
+    120,
+    6,
+    74,
+    126,
+    6
+   ],
+   "modes": [
+    0,
+    5,
+    0,
+    5,
+    6,
+    0,
+    5,
+    8
+   ],
+   "speeds": [
+    4,
+    3,
+    4,
+    3,
+    5,
+    4,
+    4,
+    5
+   ],
+   "blink": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "border": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "brightness": 50,
+   "when": "2026-11-27T16:31:48",
+   "hex": "77616e67002000003025302546303548005e0072006000780006004a007e00060000000000001a0b1b101f300000000000000000000000000000000000000000"
+  }
+ ]
+}

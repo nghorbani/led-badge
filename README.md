@@ -10,7 +10,7 @@ Berrybase LED Name Tag. Bluetooth badges are not supported.
 
 ## Status
 
-Work in progress. Version 0.1.2 is a USB test: it shows what the phone sees of the badge and sends
+Work in progress. Version 0.1.3 is a USB test: it shows what the phone sees of the badge and sends
 the bundled set A (eight banks) to it. The editor follows.
 
 ## Install
@@ -27,7 +27,7 @@ bb8a4e5e83095fe41377f2ab181c61cd384a69df498495ea748ac0d8a31bcc3f
 ```
 
 ```powershell
-& "$env:ANDROID_HOME\build-tools\37.0.0\apksigner.bat" verify --print-certs BadgeStudio-0.1.2.apk
+& "$env:ANDROID_HOME\build-tools\37.0.0\apksigner.bat" verify --print-certs BadgeStudio-0.1.3.apk
 ```
 
 ## Using the USB test
@@ -63,15 +63,56 @@ moves all build output out of the checkout, and an optional `signing.properties`
 file with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Without it the release
 build is unsigned.
 
+## Python tools
+
+`tools/` is a [uv](https://docs.astral.sh/uv/) project with the font, the sprites, the two party
+sets, the laptop uploader and the export that feeds the app. In PowerShell, from `tools/`:
+
+```powershell
+uv run pytest                                  # header, golden buffers, export, calibration, release rules
+uv run ruff check .
+uv run python build.py all --no-gifs           # build both sets into tools/out and print the budget
+uv run python upload.py A                      # write set A to the badge from the laptop (B works too)
+uv run python export.py                        # rewrite the app's JSON assets after a font or sprite change
+uv run python release.py --notes notes.md      # publish a release from a clean main (see the script's help)
+```
+
+`export.py` writes the font, the sprites, the emoji map and presets A and B to
+`core/src/main/resources/badge/`, and the header test vectors to `fixtures/header_vectors.json`.
+A test fails when a committed file differs from a fresh export. The presets store each joke as
+editable text with `:sprite:` shortcodes; the tests rebuild every bank of both sets from them and
+compare with the golden bitmaps.
+
+## Device facts
+
+Some of the badge's behaviour is not documented. Each row below is settled by one calibration
+buffer sent from the laptop (`uv run python upload.py --calibrate <name>`, then unplug the badge
+and select the banks as the script prints). Until a row is measured, the app labels the related
+preview as approximate.
+
+| Question | Calibration | Result |
+|---|---|---|
+| Empty banks (length 0) in the M1-8 loop: skipped, blank, or a stop? | `empty-banks` | not measured yet |
+| Blink and border bits: which bank does bit 0 drive? | `blink-border` | not measured yet |
+| Which 4 of the 48 columns of an animation frame are hidden? | `hidden-columns` | not measured yet |
+| Animation frames per second at speeds 1 to 8 | `hidden-columns` | not measured yet |
+| Scroll columns per second at speeds 1 to 8 | `scroll-speed` | not measured yet |
+| Laser, curtain, drop and still with content wider than the display | `wide-effects` | not measured yet |
+| Direction of scroll modes 1 to 3; what reveal modes do with 49 to 52 px | `modes` | not measured yet |
+| How long M1-8 shows each bank; does it wait for a scroll line to finish? | `loop-timing` | not measured yet |
+
 ## Layout
 
+- `tools/`: the Python tools (see above); `tools/out/` holds local build output and is ignored.
 - `core/`: plain Kotlin/JVM module with the badge protocol (no Android code); its tests run on
-  the JVM.
+  the JVM. `core/src/main/resources/badge/` holds the exported font, sprites, emoji map and
+  presets.
 - `app/`: the Android app (Jetpack Compose); `app/src/main/assets/diag/setA.bin` is the test
   buffer the USB test sends.
 - `fixtures/golden/`: reference buffers (`badge.bin`) and bank bitmaps (`slotN.png`, one pixel
   per LED) for two complete 8-bank sets. Tests for both the Python tools and the app compare
   against them; header bytes 38..43 hold the build time and are ignored.
+  `fixtures/header_vectors.json` pins the app's header encoder to the Python one.
 
 ## Credits
 
