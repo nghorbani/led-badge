@@ -2,10 +2,11 @@
 
 from PIL import Image, ImageDraw
 
-from badge.gfx import Canvas, H, hstack
+from badge.gfx import EMOJI_ART, SPR, Canvas, H, big_glyphs, hstack, sprite
 
 DISPLAY_W = 44
 P = 8  # pixels per LED in the preview
+SHEET_W = 120  # LED columns per contact-sheet line
 ANIM_FPS = [1.2, 1.3, 2.0, 2.4, 2.8, 4.5, 7.5, 15]  # from the lednamebadge mode help
 SCROLL_PXS = [6, 8, 11, 15, 19, 25, 33, 45]  # estimate, not measured on this badge
 
@@ -84,3 +85,47 @@ def reveal_gif(frame40, path, rgb):
     imgs.append(strip_image(full, rgb))
     durs.append(2500)
     _save(imgs, durs, path)
+
+
+def _sheet_lines(parts, gap):
+    """Pack canvases into lines of at most SHEET_W columns, `gap` blank columns apart."""
+    lines, line, w = [], [], 0
+    for part in parts:
+        if line and w + gap + part.w > SHEET_W:
+            lines.append(line)
+            line, w = [], 0
+        line.append(part)
+        w += part.w + (gap if len(line) > 1 else 0)
+    if line:
+        lines.append(line)
+    out = []
+    for line in lines:
+        c = Canvas(SHEET_W)
+        x = 0
+        for part in line:
+            c.paste(part, x)
+            x += part.w + gap
+        out.append(c)
+    return out
+
+
+def contact_sheet(rgb=COLORS["red"]):
+    """Every glyph, then every sprite and emoji art, as LEDs: (image, items in sheet order)."""
+    glyphs = big_glyphs()
+    chars = sorted(glyphs)
+    names = list(SPR) + list(EMOJI_ART)
+    art = {**SPR, **EMOJI_ART}
+    glyph_parts = [Canvas(len(glyphs[ch][1][0])).blit(glyphs[ch][1], 0, glyphs[ch][0]) for ch in chars]
+    sprite_parts = [sprite(art[name]) for name in names]
+    lines = _sheet_lines(glyph_parts, 2) + [Canvas(SHEET_W)] + _sheet_lines(sprite_parts, 4)
+    img = Image.new("P", (SHEET_W * P, len(lines) * H * P), 0)
+    img.putpalette(_palette(rgb))
+    for i, line in enumerate(lines):
+        img.paste(strip_image(line, rgb), (0, i * H * P))
+    return img, chars + names
+
+
+if __name__ == "__main__":
+    import sys
+
+    contact_sheet()[0].save(sys.argv[1])

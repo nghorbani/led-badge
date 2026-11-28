@@ -27,14 +27,21 @@ PRESETS = {"A": "Party A", "B": "Party B"}
 PRESET_BRIGHTNESS = 50
 VECTOR_WHEN = datetime(2026, 11, 27, 16, 31, 46)
 
-# Phone emoji drawn with an existing sprite. Keys carry no variation selector (U+FE0F); the app
-# drops selectors and skin tones before the lookup.
+# Phone emoji drawn with a sprite or with the emoji art in gfx.py. Keys carry no variation
+# selector (U+FE0F); the app drops selectors and skin tones before the lookup.
 EMOJI_TO_SPRITE = {
     "🍺": "mug", "🍻": "mug", "🥨": "pretzel", "👀": "eyes", "🌙": "moon", "🔋": "battery",
     "⚠": "warning", "❤": "heart", "♥": "heart", "🙂": "smiley", "😊": "smiley", "😵": "deadface",
     "🥱": "yawn", "🎵": "note", "🎶": "note", "🎮": "gamepad", "🐌": "snail", "🦆": "duck",
     "🐱": "cat", "🐈": "cat", "😴": "sleepy", "🐭": "mouse", "🐁": "mouse", "👻": "ghost",
     "🛸": "ufo", "🪩": "disco", "💃": "dance_up", "🕺": "dance_up", "🏃": "runner",
+    "😀": "smiley", "😃": "smiley", "☺": "smiley", "😂": "laugh", "🤣": "laugh", "😆": "laugh",
+    "😄": "laugh", "😁": "laugh", "😍": "heart_eyes", "🥰": "heart_eyes", "😎": "cool",
+    "🤪": "crazy", "😜": "crazy", "😝": "crazy", "👽": "alien", "👾": "alien", "🥂": "cheers",
+    "🎉": "party", "🎊": "party", "🥳": "party", "💔": "broken_heart", "🔥": "fire", "⭐": "star",
+    "🌟": "star", "✨": "sparkles", "👍": "thumbs_up", "👋": "wave", "✋": "wave", "🖐": "wave",
+    "💀": "skull", "☠": "skull", "☀": "sun", "🌞": "sun", "💕": "heart", "💖": "heart",
+    "💗": "heart", "🧡": "heart", "💛": "heart", "💚": "heart", "💙": "heart", "💜": "heart",
 }
 
 
@@ -60,16 +67,17 @@ def font_json():
 
 
 def sprites_json():
-    sprites = {name: {"rows": canvas_rows(gfx.sprite(rows))} for name, rows in gfx.SPR.items()}
-    clash = sprites.keys() & GAGS.keys()
+    art = {**gfx.SPR, **gfx.EMOJI_ART}
+    sprites = {name: {"rows": canvas_rows(gfx.sprite(rows))} for name, rows in art.items()}
+    clash = (gfx.SPR.keys() & gfx.EMOJI_ART.keys()) | (sprites.keys() & GAGS.keys())
     if clash:
-        raise ValueError(f"gag names clash with sprites: {sorted(clash)}")
+        raise ValueError(f"sprite names clash: {sorted(clash)}")
     sprites.update({name: {"rows": canvas_rows(build().strip)} for name, build in GAGS.items()})
     return {"version": 1, "sprites": dict(sorted(sprites.items()))}
 
 
 def emoji_json():
-    unknown = set(EMOJI_TO_SPRITE.values()) - set(gfx.SPR)
+    unknown = set(EMOJI_TO_SPRITE.values()) - set(gfx.SPR) - set(gfx.EMOJI_ART)
     if unknown:
         raise ValueError(f"emoji map names unknown sprites: {sorted(unknown)}")
     return {"version": 1, "emoji": dict(sorted(EMOJI_TO_SPRITE.items()))}

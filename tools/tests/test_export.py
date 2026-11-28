@@ -6,7 +6,7 @@ import pytest
 from conftest import REPO
 
 import export
-from badge import device, layout
+from badge import device, gfx, layout
 from badge.scenes import MODE, SETS, slot_canvas
 
 
@@ -91,3 +91,18 @@ def test_a_still_message_is_centred_in_one_48_px_frame():
     lit = [x for x in range(48) if any(canvas.px[y][x] for y in range(11))]
     width = layout.render_message("HI", font, sprites).w
     assert (lit[0], lit[-1]) == ((48 - width) // 2, (48 - width) // 2 + width - 1)
+
+
+def test_new_emoji_art_is_exported_and_reachable_from_phone_emoji():
+    files = export.generate()
+    sprites = json.loads(files[export.SPRITES])["sprites"]
+    emoji = json.loads(files[export.EMOJI])["emoji"]
+    assert set(gfx.EMOJI_ART) <= set(sprites)
+    assert set(gfx.EMOJI_ART) <= set(emoji.values())
+    assert emoji["\U0001f525"] == "fire" and emoji["\U0001f602"] == "laugh"
+
+
+def test_font_export_carries_lowercase_with_descenders():
+    glyphs = json.loads(export.generate()[export.FONT])["glyphs"]
+    assert glyphs["g"]["top"] == 1 and len(glyphs["g"]["rows"]) == 10
+    assert glyphs["a"]["rows"] != glyphs["A"]["rows"]
