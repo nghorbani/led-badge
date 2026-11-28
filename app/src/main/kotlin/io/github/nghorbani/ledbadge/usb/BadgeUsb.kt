@@ -12,11 +12,14 @@ import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
+import android.hardware.usb.UsbRequest
 import android.os.Build
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import io.github.nghorbani.ledbadge.core.BadgeBlocks
 import io.github.nghorbani.ledbadge.core.BadgeProtocol
+import java.nio.ByteBuffer
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
@@ -168,12 +171,14 @@ class AndroidBadgeConnection private constructor(
     override val hasOutEndpoint: Boolean get() = outEndpoint != null
     override val hasInEndpoint: Boolean get() = inEndpoint != null
 
+    // One request on the IN endpoint, queued again after each reply, like the HID driver's read.
+    @Volatile
+    private var inRequest: UsbRequest? = null
+    private val inBuffer: ByteBuffer = ByteBuffer.allocateDirect(REPORT_SIZE)
+
     // bulkTransfer also drives interrupt endpoints on Android (usbfs picks the transfer type).
     override fun writeToEndpoint(block: ByteArray, timeoutMs: Int): Int =
         connection.bulkTransfer(outEndpoint, block, block.size, timeoutMs)
-
-    override fun readFromEndpoint(buffer: ByteArray, timeoutMs: Int): Int =
-        connection.bulkTransfer(inEndpoint, buffer, buffer.size, timeoutMs)
 
     override fun writeSetReport(block: ByteArray, timeoutMs: Int): Int =
         connection.controlTransfer(
@@ -181,12 +186,48 @@ class AndroidBadgeConnection private constructor(
             block, block.size, timeoutMs,
         )
 
+    override fun queueRead(): Boolean {
+        val endpoint = inEndpoint ?: return false
+        val request = inRequest ?: UsbRequest().let { fresh ->
+            if (!fresh.initialize(connection, endpoint)) {
+                fresh.close()
+                return false
+            }
+            fresh.also { inRequest = it }
+        }
+        inBuffer.clear()
+        return request.queue(inBuffer)
+    }
+
+    override fun awaitRead(timeoutMs: Long): ReadResult {
+        val done = try {
+            connection.requestWait(timeoutMs)
+        } catch (e: TimeoutException) {
+            return ReadResult.Timeout
+        }
+        if (done == null || done !== inRequest) return ReadResult.Failed
+        // A finished IN request leaves the buffer's position at the number of bytes received.
+        val bytes = ByteArray(inBuffer.position())
+        inBuffer.flip()
+        inBuffer.get(bytes)
+        return ReadResult.Reply(bytes)
+    }
+
+    override fun cancelRead() {
+        inRequest?.cancel()
+    }
+
     override fun close() {
+        inRequest?.let {
+            it.cancel()
+            it.close()
+        }
         connection.releaseInterface(usbInterface)
         connection.close()
     }
 
     companion object {
+        private const val REPORT_SIZE = 64
         private const val REQUEST_TYPE_CLASS_INTERFACE_OUT = 0x21
         private const val HID_SET_REPORT = 0x09
         private const val OUTPUT_REPORT_0 = 0x0200

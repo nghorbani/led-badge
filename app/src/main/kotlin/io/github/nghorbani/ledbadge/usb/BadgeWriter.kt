@@ -1,8 +1,5 @@
 package io.github.nghorbani.ledbadge.usb
 
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-
 /** The one USB connection to the badge's HID interface that a send needs. */
 interface BadgeConnection {
     /** True when the HID interface has an interrupt (or bulk) OUT endpoint. */
@@ -17,11 +14,29 @@ interface BadgeConnection {
     /** Sends one block as HID SET_REPORT (output report 0) on the control endpoint. */
     fun writeSetReport(block: ByteArray, timeoutMs: Int): Int
 
-    /** Reads one report from the IN endpoint into [buffer]; returns its length, negative on timeout or failure. */
-    fun readFromEndpoint(buffer: ByteArray, timeoutMs: Int): Int
+    /**
+     * Queues one asynchronous read on the IN endpoint and returns at once; the read stays pending
+     * until the badge sends a report or the read is cancelled. False if it could not be queued.
+     */
+    fun queueRead(): Boolean
 
-    /** Releases the interface and closes the connection. */
+    /** Waits up to [timeoutMs] for the queued read; on [ReadResult.Timeout] it stays queued. */
+    fun awaitRead(timeoutMs: Long): ReadResult
+
+    /** Cancels the queued read, if any; a thread waiting for it gets it back. */
+    fun cancelRead()
+
+    /** Releases the queued read, the interface and the connection. */
     fun close()
+}
+
+sealed interface ReadResult {
+    /** The queued read finished with these bytes (none when it was cancelled). */
+    class Reply(val bytes: ByteArray) : ReadResult
+
+    data object Timeout : ReadResult
+
+    data object Failed : ReadResult
 }
 
 sealed interface WriteOutcome {
@@ -55,13 +70,15 @@ object BadgeWriter {
         var reader: ReplyReader? = null
         try {
             if (options.readReplies) {
-                if (connection.hasInEndpoint) {
-                    // Held before it starts, so the cleanup below stops it even if start() throws.
-                    val started = ReplyReader(connection, trace)
-                    reader = started
-                    started.start()
-                } else {
+                if (!connection.hasInEndpoint) {
                     trace.note("The badge has no IN endpoint, so no replies were read")
+                } else {
+                    val starting = ReplyReader(connection, trace)
+                    if (starting.start()) {
+                        reader = starting
+                    } else {
+                        trace.note("Couldn't queue a read on the badge's IN endpoint, so no replies were read")
+                    }
                 }
             }
             val viaSetReport = !connection.hasOutEndpoint
@@ -91,8 +108,8 @@ object BadgeWriter {
             }
             return WriteOutcome.Done(blocks.size, viaSetReport)
         } finally {
-            // The connection never closes under a running read: a reader that does not stop in
-            // time closes it itself once its read returns.
+            // The connection never closes under a running wait: a reader that does not stop in
+            // time closes it itself once its wait returns.
             if (reader?.stop() != false) connection.close()
         }
     }
@@ -122,8 +139,8 @@ object BadgeWriter {
 }
 
 /**
- * Keeps one read pending on the IN endpoint while blocks go out, the way the laptop's HID driver
- * polls it, and records whatever the badge sends back.
+ * Keeps a read queued on the IN endpoint for the whole transfer, the way the laptop's HID driver
+ * does, and records what the badge sends back. Without that read the badge restarted at block 3.
  */
 class ReplyReader(
     private val connection: BadgeConnection,
@@ -133,27 +150,31 @@ class ReplyReader(
 ) {
     @Volatile
     private var running = true
-    private val reading = CountDownLatch(1)
     private val lock = Any()
     private var exited = false // guarded by lock
     private var closeOnExit = false // guarded by lock
-    private val thread = newThread(Runnable(::readUntilStopped))
+    private val thread = newThread(Runnable(::collectUntilStopped))
 
-    /** Returns once the reader is about to issue its first read, so no block goes out unread. */
-    fun start() {
+    /**
+     * Queues the first read on the caller's thread, so a read is pending before any block goes
+     * out, then starts the thread that collects replies and queues the next read. Returns false,
+     * and starts nothing, when the first read cannot be queued.
+     */
+    fun start(): Boolean {
+        if (!connection.queueRead()) return false
         thread.start()
-        if (!reading.await(START_WAIT_MS, TimeUnit.MILLISECONDS)) {
-            trace.note("The reply reader did not start within $START_WAIT_MS ms")
-        }
+        return true
     }
 
     /**
-     * Stops reading. Returns true when the caller may close the connection now, false when the
-     * reader is still inside a read after [stopWaitMs]: it then closes the connection itself once
-     * that read returns. An interrupt ends the wait early and stays set for the caller.
+     * Cancels the queued read and stops the thread. Returns true when the caller may close the
+     * connection now, false when the thread is still inside a wait after [stopWaitMs]: it then
+     * closes the connection itself once that wait returns. An interrupt ends the wait early and
+     * stays set for the caller.
      */
     fun stop(): Boolean {
         running = false
+        connection.cancelRead()
         try {
             thread.join(stopWaitMs)
         } catch (e: InterruptedException) {
@@ -167,21 +188,27 @@ class ReplyReader(
         }
     }
 
-    private fun readUntilStopped() {
+    private fun collectUntilStopped() {
+        var failedReads = 0
         try {
-            val buffer = ByteArray(REPORT_SIZE)
-            reading.countDown()
             while (running) {
-                val read = try {
-                    connection.readFromEndpoint(buffer, READ_TIMEOUT_MS)
+                val result = try {
+                    connection.awaitRead(WAIT_MS)
                 } catch (e: RuntimeException) {
-                    -1
+                    ReadResult.Failed
                 }
-                if (read > 0) {
-                    trace.reply(buffer.copyOf(read))
-                } else {
-                    // Usually a timeout with nothing to read; a short rest keeps a failing stack from spinning.
-                    Thread.sleep(IDLE_MS)
+                when (result) {
+                    ReadResult.Timeout -> Unit // the read stays queued
+                    is ReadResult.Reply -> {
+                        if (result.bytes.isNotEmpty()) trace.reply(result.bytes)
+                        if (running && !queueNext()) return
+                    }
+                    ReadResult.Failed -> {
+                        if (running && failedReads++ == 0) trace.note("A read on the badge's IN endpoint failed")
+                        // A short rest keeps a failing stack from spinning.
+                        Thread.sleep(IDLE_MS)
+                        if (running && !queueNext()) return
+                    }
                 }
             }
         } catch (e: Exception) {
@@ -194,11 +221,15 @@ class ReplyReader(
         }
     }
 
+    private fun queueNext(): Boolean {
+        val queued = connection.queueRead()
+        if (!queued) trace.note("Couldn't queue the next read on the badge's IN endpoint")
+        return queued
+    }
+
     private companion object {
-        const val REPORT_SIZE = 64
-        const val READ_TIMEOUT_MS = 50
+        const val WAIT_MS = 50L
         const val IDLE_MS = 2L
-        const val START_WAIT_MS = 1000L
         const val STOP_WAIT_MS = 1000L
     }
 }

@@ -3,7 +3,6 @@ package io.github.nghorbani.ledbadge.usb
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -12,8 +11,12 @@ import org.junit.Test
 class BadgeWriterTest {
     /**
      * Records every write; `failAt` makes that 1-based block come back short, `throwAt` makes it
-     * throw, and `onWrite` runs with the block number before the write returns. Reads return the
-     * queued `replies` one by one, then time out.
+     * throw, and `onWrite` runs with the block number before the write returns.
+     *
+     * The IN side works like one USB request: `queueRead` queues it, `awaitRead` returns the next
+     * of `replies` once a read is queued (the read is then used up), a cancelled read comes back
+     * empty, and anything else times out. `failQueue` makes queueing fail, `failedReads` makes the
+     * first waits fail, and `onAwait` runs at the start of every wait.
      */
     private class FakeConnection(
         override val hasOutEndpoint: Boolean,
@@ -22,35 +25,65 @@ class BadgeWriterTest {
         private val throwAt: Int? = null,
         private val onWrite: (block: Int) -> Unit = {},
         replies: List<ByteArray> = emptyList(),
-        private val onRead: () -> Unit = {},
+        private val failQueue: Boolean = false,
+        @Volatile private var failedReads: Int = 0,
+        private val onAwait: () -> Unit = {},
     ) : BadgeConnection {
         val endpointWrites = mutableListOf<ByteArray>()
         val setReportWrites = mutableListOf<ByteArray>()
         val replies = ConcurrentLinkedQueue(replies)
-        @Volatile var reads = 0
-        @Volatile var readsAfterClose = 0
+        val log = ConcurrentLinkedQueue<String>()
+        @Volatile var queued = 0
+        @Volatile var queuedAfterClose = 0
+        @Volatile var cancels = 0
         @Volatile var closed = 0
+        @Volatile private var pending = false
+        @Volatile private var cancelled = false
 
-        private fun write(log: MutableList<ByteArray>, block: ByteArray): Int {
-            log += block
-            onWrite(log.size)
-            if (log.size == throwAt) throw IllegalStateException("usb stack exploded")
-            return if (log.size == failAt) -1 else block.size
+        private fun write(writes: MutableList<ByteArray>, block: ByteArray): Int {
+            writes += block
+            log += "write ${writes.size}"
+            onWrite(writes.size)
+            if (writes.size == throwAt) throw IllegalStateException("usb stack exploded")
+            return if (writes.size == failAt) -1 else block.size
         }
 
         override fun writeToEndpoint(block: ByteArray, timeoutMs: Int) = write(endpointWrites, block)
         override fun writeSetReport(block: ByteArray, timeoutMs: Int) = write(setReportWrites, block)
 
-        override fun readFromEndpoint(buffer: ByteArray, timeoutMs: Int): Int {
-            reads++
-            if (closed > 0) readsAfterClose++
-            onRead()
-            val reply = replies.poll() ?: run {
-                Thread.sleep(1)
-                return -1
+        override fun queueRead(): Boolean {
+            if (closed > 0) queuedAfterClose++
+            if (failQueue) return false
+            queued++
+            pending = true
+            log += "read queued"
+            return true
+        }
+
+        override fun awaitRead(timeoutMs: Long): ReadResult {
+            onAwait()
+            if (cancelled) {
+                cancelled = false
+                pending = false
+                return ReadResult.Reply(ByteArray(0))
             }
-            reply.copyInto(buffer)
-            return reply.size
+            if (failedReads > 0) {
+                failedReads--
+                pending = false
+                return ReadResult.Failed
+            }
+            val reply = if (pending) replies.poll() else null
+            if (reply != null) {
+                pending = false
+                return ReadResult.Reply(reply)
+            }
+            Thread.sleep(1)
+            return ReadResult.Timeout
+        }
+
+        override fun cancelRead() {
+            cancels++
+            if (pending) cancelled = true
         }
 
         override fun close() {
@@ -188,11 +221,21 @@ class BadgeWriterTest {
     fun doesNotReadRepliesWhenTurnedOff() {
         val conn = FakeConnection(hasOutEndpoint = true, hasInEndpoint = true, replies = listOf(byteArrayOf(1)))
         BadgeWriter.write(blocks, conn, trace = SendTrace(SendOptions(readReplies = false)))
-        assertEquals(0, conn.reads)
+        assertEquals(0, conn.queued)
     }
 
     @Test
-    fun readsRepliesByDefaultAndStopsBeforeClosing() {
+    fun aReadIsQueuedBeforeTheFirstBlock() {
+        // The badge restarted mid-transfer on the phone when no read was pending, so the first
+        // read must be queued before block 1 goes out, whatever the reader thread is doing.
+        val conn = FakeConnection(hasOutEndpoint = true, hasInEndpoint = true)
+        BadgeWriter.write(blocks, conn)
+        assertEquals("read queued", conn.log.first())
+        assertTrue(conn.log.indexOf("read queued") < conn.log.indexOf("write 1"))
+    }
+
+    @Test
+    fun readsRepliesByDefaultQueuesTheNextReadAndStopsBeforeClosing() {
         val taken = CountDownLatch(1)
         lateinit var conn: FakeConnection
         // Block 5 waits until the reader has picked up the reply, so the test does not race it.
@@ -202,17 +245,25 @@ class BadgeWriterTest {
             replies = listOf(byteArrayOf(0x55, 0x66)),
             onWrite = { if (it == 5) taken.await(2, TimeUnit.SECONDS) },
         )
-        val probe = Thread { while (conn.replies.isNotEmpty()) Thread.sleep(1); taken.countDown() }.apply { start() }
-        // The badge restarts mid-transfer when nobody reads its replies, so a default send reads them.
+        val probe = Thread { while (conn.replies.isNotEmpty() || conn.queued < 2) Thread.sleep(1); taken.countDown() }.apply { start() }
         val trace = SendTrace(SendOptions())
         val outcome = BadgeWriter.write(blocks, conn, trace = trace)
         probe.join(2000)
         assertEquals(WriteOutcome.Done(blocks = 5, viaSetReport = false), outcome)
         val replies = trace.events().filterIsInstance<ReplyEvent>()
         assertEquals(listOf(listOf<Byte>(0x55, 0x66)), replies.map { it.bytes })
-        assertTrue(conn.reads > 0)
-        assertEquals(0, conn.readsAfterClose)
+        assertTrue(conn.queued >= 2) // queued again after the reply
+        assertEquals(0, conn.queuedAfterClose)
         assertEquals(1, conn.closed)
+    }
+
+    @Test
+    fun stoppingCancelsThePendingReadAndClosesAtOnce() {
+        val conn = FakeConnection(hasOutEndpoint = true, hasInEndpoint = true)
+        BadgeWriter.write(blocks, conn)
+        assertTrue(conn.cancels >= 1)
+        assertEquals(1, conn.closed)
+        assertEquals(0, conn.queuedAfterClose)
     }
 
     @Test
@@ -220,26 +271,34 @@ class BadgeWriterTest {
         val conn = FakeConnection(hasOutEndpoint = true, hasInEndpoint = false)
         val trace = SendTrace(SendOptions(readReplies = true)) { 0L }
         BadgeWriter.write(blocks, conn, trace = trace)
-        assertEquals(0, conn.reads)
+        assertEquals(0, conn.queued)
         assertTrue(trace.events().contains(NoteEvent(atMs = 0, text = "The badge has no IN endpoint, so no replies were read")))
     }
 
     @Test
-    fun startReturnsOnlyOnceTheReaderIsRunning() {
-        val began = AtomicBoolean(false)
-        val conn = FakeConnection(hasOutEndpoint = true, hasInEndpoint = true)
-        // A slow scheduler: the reader thread only runs 100 ms after start. The first block must
-        // still not go out before a read is pending, or the badge restarts as it did on the phone.
-        val reader = ReplyReader(conn, SendTrace(SendOptions())) { body ->
-            Thread {
-                Thread.sleep(100)
-                began.set(true)
-                body.run()
-            }
-        }
-        reader.start()
-        assertTrue(began.get())
-        reader.stop()
+    fun notesWhenTheFirstReadCannotBeQueued() {
+        val conn = FakeConnection(hasOutEndpoint = true, hasInEndpoint = true, failQueue = true)
+        val trace = SendTrace(SendOptions()) { 0L }
+        val outcome = BadgeWriter.write(blocks, conn, trace = trace)
+        assertEquals(WriteOutcome.Done(blocks = 5, viaSetReport = false), outcome)
+        assertTrue(
+            trace.events().contains(
+                NoteEvent(atMs = 0, text = "Couldn't queue a read on the badge's IN endpoint, so no replies were read"),
+            ),
+        )
+        assertEquals(1, conn.closed)
+    }
+
+    @Test
+    fun aFailedReadIsNotedOnceAndQueuedAgain() {
+        val conn = FakeConnection(hasOutEndpoint = true, hasInEndpoint = true, failedReads = 3)
+        val trace = SendTrace(SendOptions())
+        val reader = ReplyReader(conn, trace)
+        assertTrue(reader.start())
+        assertTrue(waitUntil { conn.queued >= 4 })
+        assertTrue(reader.stop())
+        val notes = trace.events().filterIsInstance<NoteEvent>().map { it.text }
+        assertEquals(listOf("A read on the badge's IN endpoint failed"), notes)
     }
 
     @Test
@@ -255,42 +314,30 @@ class BadgeWriterTest {
         assertTrue(waitUntil { conn.closed == 1 })
         Thread.sleep(20)
         assertEquals(1, conn.closed)
-        assertEquals(0, conn.readsAfterClose)
+        assertEquals(0, conn.queuedAfterClose)
     }
 
     @Test
-    fun anInterruptedStartStillStopsTheReader() {
-        val conn = FakeConnection(hasOutEndpoint = true, hasInEndpoint = true)
-        Thread.currentThread().interrupt() // the wait for the reader in start() throws at once
-        val thrown = runCatching { BadgeWriter.write(blocks, conn) }.exceptionOrNull()
-        Thread.interrupted()
-        assertTrue(thrown is InterruptedException)
-        assertTrue(waitUntil { conn.closed == 1 })
-        Thread.sleep(50)
-        assertEquals(0, conn.readsAfterClose)
-    }
-
-    @Test
-    fun aReaderStuckInAReadClosesTheConnectionWhenTheReadReturns() {
-        val inRead = CountDownLatch(1)
+    fun aReaderStuckInAWaitClosesTheConnectionWhenTheWaitReturns() {
+        val inWait = CountDownLatch(1)
         val release = CountDownLatch(1)
         val conn = FakeConnection(
             hasOutEndpoint = true,
             hasInEndpoint = true,
-            onRead = {
-                inRead.countDown()
+            onAwait = {
+                inWait.countDown()
                 release.await(5, TimeUnit.SECONDS)
             },
         )
         val reader = ReplyReader(conn, SendTrace(SendOptions()), stopWaitMs = 50)
-        reader.start()
-        assertTrue(inRead.await(2, TimeUnit.SECONDS))
-        // The read does not return within the stop wait: the caller must not close under it.
+        assertTrue(reader.start())
+        assertTrue(inWait.await(2, TimeUnit.SECONDS))
+        // The wait does not return within the stop wait: the caller must not close under it.
         assertEquals(false, reader.stop())
         assertEquals(0, conn.closed)
         release.countDown()
         assertTrue(waitUntil { conn.closed == 1 })
-        assertEquals(0, conn.readsAfterClose)
+        assertEquals(0, conn.queuedAfterClose)
     }
 
     @Test
@@ -301,7 +348,7 @@ class BadgeWriterTest {
         assertEquals(WriteOutcome.Unplugged, outcome)
         assertEquals(1, conn.closed)
         Thread.sleep(20)
-        assertEquals(0, conn.readsAfterClose)
+        assertEquals(0, conn.queuedAfterClose)
     }
 
     @Test
