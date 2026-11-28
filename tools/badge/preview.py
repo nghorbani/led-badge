@@ -8,7 +8,8 @@ DISPLAY_W = 44
 P = 8  # pixels per LED in the preview
 SHEET_W = 120  # LED columns per contact-sheet line
 ANIM_FPS = [1.2, 1.3, 2.0, 2.4, 2.8, 4.5, 7.5, 15]  # from the lednamebadge mode help
-SCROLL_PXS = [6, 8, 11, 15, 19, 25, 33, 45]  # estimate, not measured on this badge
+# Timed on the badge at speeds 1, 3, 5, 7 and roughly 8; 2, 4 and 6 interpolated (README).
+SCROLL_PXS = [5.2, 7.5, 10.6, 14.3, 19.3, 29.7, 45.7, 95]
 
 COLORS = {
     "red": (255, 45, 25),

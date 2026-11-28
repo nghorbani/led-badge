@@ -10,8 +10,18 @@ Berrybase LED Name Tag. Bluetooth badges are not supported.
 
 ## Status
 
-Work in progress. Version 0.1.3 is a USB test: it shows what the phone sees of the badge and sends
-the bundled set A (eight banks) to it. The editor follows.
+Work in progress. On the phone, version 0.1.4 is still the USB test: it shows what the phone sees
+of the badge and sends the bundled set A (eight banks) to it. Underneath, the Kotlin core now lays
+out text with emojis and sprites, renders the banks and encodes them; it reproduces both party
+sets byte for byte. The editor follows.
+
+## Text on the badge
+
+A message is plain text with `:name:` shortcodes for sprites, such as `PROST :mug:`. A shortcode
+counts only when it names a sprite, so `TIME: 10:30` stays text. Letters (both cases), digits,
+all ASCII punctuation, `äöüß`, `€`, `°` and the curly quotes phone keyboards type have pixel
+glyphs. 70 phone emoji map to badge drawings (a beer to the mug, a flame to the fire); any
+other character is drawn with the phone's own font and may look rough.
 
 ## Install
 
@@ -27,7 +37,7 @@ bb8a4e5e83095fe41377f2ab181c61cd384a69df498495ea748ac0d8a31bcc3f
 ```
 
 ```powershell
-& "$env:ANDROID_HOME\build-tools\37.0.0\apksigner.bat" verify --print-certs BadgeStudio-0.1.3.apk
+& "$env:ANDROID_HOME\build-tools\37.0.0\apksigner.bat" verify --print-certs BadgeStudio-0.1.4.apk
 ```
 
 ## Using the USB test
@@ -74,6 +84,7 @@ uv run ruff check .
 uv run python build.py all --no-gifs           # build both sets into tools/out and print the budget
 uv run python upload.py A                      # write set A to the badge from the laptop (B works too)
 uv run python export.py                        # rewrite the app's JSON assets after a font or sprite change
+uv run python -m badge.preview sheet.png       # every glyph and sprite as LEDs, for a check by eye
 uv run python release.py --notes notes.md      # publish a release from a clean main (see the script's help)
 ```
 
@@ -87,25 +98,28 @@ compare with the golden bitmaps.
 
 Some of the badge's behaviour is not documented. Each row below is settled by one calibration
 buffer sent from the laptop (`uv run python upload.py --calibrate <name>`, then unplug the badge
-and select the banks as the script prints). Until a row is measured, the app labels the related
-preview as approximate.
+and select the banks as the script prints). Results from the runs of 2026-11-28; the app's
+constants are in `core/.../DeviceFacts.kt`, and a preview built on an estimate is labelled
+approximate.
 
 | Question | Calibration | Result |
 |---|---|---|
-| Empty banks (length 0) in the M1-8 loop: skipped, blank, or a stop? | `empty-banks` | not measured yet |
-| Blink and border bits: which bank does bit 0 drive? | `blink-border` | not measured yet |
-| Which 4 of the 48 columns of an animation frame are hidden? | `hidden-columns` | not measured yet |
-| Animation frames per second at speeds 1 to 8 | `hidden-columns` | not measured yet |
-| Scroll columns per second at speeds 1 to 8 | `scroll-speed` | not measured yet |
-| Laser, curtain, drop and still with content wider than the display | `wide-effects` | not measured yet |
-| Direction of scroll modes 1 to 3; what reveal modes do with 49 to 52 px | `modes` | not measured yet |
-| How long M1-8 shows each bank; does it wait for a scroll line to finish? | `loop-timing` | not measured yet |
+| Empty banks (length 0) in the M1-8 loop: skipped, blank, or a stop? | `empty-banks` | The loop keeps running; an empty bank does not stop it. |
+| Blink and border bits: which bank does bit 0 drive? | `blink-border` | Bit 0 drives bank 1. |
+| Which 4 of the 48 columns of an animation frame are hidden? | `hidden-columns` | Open. The first run showed every edge marker, which a 44-column display cannot; to be repeated. The editors shade columns 0 to 3 and 44 to 47 until then. |
+| Animation frames per second at speeds 1 to 8 | `hidden-columns` | Not timed yet: slow at speed 1, fast at 8. The app uses the reference driver's rates (1.2 to 15) and marks them approximate. |
+| Scroll columns per second at speeds 1 to 8 | `scroll-speed` | Timed at 1, 3, 5 and 7: 5.2, 10.6, 19.3 and 45.7. Speed 8 is about 95, too fast to time well. 2, 4 and 6 are interpolated: 7.5, 14.3 and 29.7. |
+| Laser, curtain, drop and still with content wider than the display | `wide-effects` | Works; what the extra columns do is not recorded yet. |
+| Direction of scroll modes 1 to 3; what reveal modes do with 49 to 52 px | `modes` | Works as named; details not recorded yet. |
+| How long M1-8 shows each bank; does it wait for a scroll line to finish? | `loop-timing` | Works; durations not recorded yet. |
 
 ## Layout
 
 - `tools/`: the Python tools (see above); `tools/out/` holds local build output and is ignored.
-- `core/`: plain Kotlin/JVM module with the badge protocol (no Android code); its tests run on
-  the JVM. `core/src/main/resources/badge/` holds the exported font, sprites, emoji map and
+- `core/`: plain Kotlin/JVM module (no Android code): the project model and its JSON, text
+  layout (clusters, shortcodes, emoji), bank rendering, the encoder and header, the memory budget
+  and the device facts. Its tests run on the JVM and compare presets A and B with the golden
+  files. `core/src/main/resources/badge/` holds the exported font, sprites, emoji map and
   presets.
 - `app/`: the Android app (Jetpack Compose); `app/src/main/assets/diag/setA.bin` is the test
   buffer the USB test sends.
@@ -113,7 +127,7 @@ preview as approximate.
   per LED) for two complete 8-bank sets. Tests for both the Python tools and the app compare
   against them; header bytes 38..43 hold the build time and are ignored.
   `fixtures/header_vectors.json` holds headers from the Python encoder for every mode, speed,
-  brightness, blink and border case; the app's header encoder will be tested against it.
+  brightness, blink and border case; the core's header test checks against it.
 
 ## Credits
 

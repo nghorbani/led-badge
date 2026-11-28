@@ -1,0 +1,83 @@
+package io.github.nghorbani.ledbadge.core
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/** The nine display modes, as the header numbers them. */
+object BankMode {
+    const val SCROLL_LEFT = 0
+    const val SCROLL_RIGHT = 1
+    const val SCROLL_UP = 2
+    const val SCROLL_DOWN = 3
+    const val STILL = 4
+    const val ANIMATION = 5
+    const val DROP = 6
+    const val CURTAIN = 7
+    const val LASER = 8
+
+    val ALL = 0..8
+    val SCROLL = SCROLL_LEFT..SCROLL_DOWN
+
+    /** Still, drop, curtain and laser show one message in one frame. */
+    fun isSingleMessage(mode: Int) = mode == STILL || mode in DROP..LASER
+}
+
+/** One animation frame: 11 rows of 48 '#' (lit) or '.' (dark) characters. */
+@Serializable
+data class Frame(val rows: List<String>)
+
+/**
+ * One of the badge's eight banks. A bank keeps both its messages and its frames; only the list its
+ * mode uses is drawn and sent, so switching the mode loses nothing.
+ */
+@Serializable
+data class Bank(
+    val mode: Int = BankMode.SCROLL_LEFT,
+    val speed: Int = 4,
+    val blink: Boolean = false,
+    val border: Boolean = false,
+    val messages: List<String> = emptyList(),
+    val frames: List<Frame> = emptyList(),
+)
+
+/** What the app edits and the badge shows: eight banks and one brightness. */
+@Serializable
+data class Project(
+    val version: Int = 1,
+    val name: String,
+    val brightness: Int = 50,
+    val banks: List<Bank> = List(BadgeLimits.BANKS) { Bank() },
+)
+
+/** Project files as JSON. Unknown fields are ignored, so files from a later version still open. */
+object ProjectJson {
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+        prettyPrint = true
+        prettyPrintIndent = " "
+    }
+
+    fun encode(project: Project): String = json.encodeToString(Project.serializer(), project)
+
+    fun decode(text: String): Project = json.decodeFromString(Project.serializer(), text)
+}
+
+/** The badge's fixed limits. */
+object BadgeLimits {
+    const val BANKS = 8
+    const val HEADER_BYTES = 64
+    const val ROWS = 11
+
+    /** An animation frame and a single-message effect are 48 px wide; 44 of them are visible. */
+    const val FRAME_WIDTH = 48
+
+    /** Blank columns between two messages of a scrolling bank. */
+    const val SCROLL_GAP = 18
+
+    /** 8 px per byte-column; (8192 - 64) / 11 rows = 738 byte-columns for all banks together. */
+    const val MAX_BYTE_COLUMNS = (BadgeProtocol.MAX_BYTES - HEADER_BYTES) / ROWS
+    const val MAX_FRAMES = MAX_BYTE_COLUMNS / (FRAME_WIDTH / 8)
+    val BRIGHTNESS = listOf(25, 50, 75, 100)
+    val SPEEDS = 1..8
+}
