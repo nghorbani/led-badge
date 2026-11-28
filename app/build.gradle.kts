@@ -8,7 +8,11 @@ plugins {
 // versionName is the `version` in gradle.properties; versionCode follows from it, so every
 // release has a higher code than the one before.
 val appVersion = providers.gradleProperty("version").get()
-val (major, minor, patch) = appVersion.split(".").map { it.toInt() }
+val versionParts = appVersion.split(".").map { it.toInt() }
+require(versionParts.size == 3 && versionParts[1] < 100 && versionParts[2] < 100) {
+    "version must be major.minor.patch with minor and patch below 100 (got $appVersion)"
+}
+val (major, minor, patch) = versionParts
 
 // The release key stays outside the repo. local.properties may name a properties file holding
 // storeFile, storePassword, keyAlias and keyPassword; without it the release build is unsigned.

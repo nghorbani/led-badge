@@ -17,6 +17,10 @@ object UsbDiagnostics {
         }
         appendLine("Badge: %04x:%04x at %s".format(device.vendorId, device.productId, device.deviceName))
         appendLine("Product: ${readable { device.manufacturerName }} / ${readable { device.productName }}")
+        appendLine(
+            "Device: class ${device.deviceClass} subclass ${device.deviceSubclass} protocol ${device.deviceProtocol}, " +
+                "USB ${device.version}, ${device.configurationCount} configuration(s)",
+        )
         for (i in 0 until device.interfaceCount) {
             val intf = device.getInterface(i)
             appendLine(

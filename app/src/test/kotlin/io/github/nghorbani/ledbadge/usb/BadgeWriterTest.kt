@@ -1,15 +1,20 @@
 package io.github.nghorbani.ledbadge.usb
 
+import kotlin.coroutines.cancellation.CancellationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BadgeWriterTest {
-    /** Records every write; `failAt` makes that 1-based block come back short. */
+    /**
+     * Records every write; `failAt` makes that 1-based block come back short, `throwAt` makes it
+     * throw, and `onWrite` runs with the block number before the write returns.
+     */
     private class FakeConnection(
         override val hasOutEndpoint: Boolean,
         private val failAt: Int? = null,
         private val throwAt: Int? = null,
+        private val onWrite: (block: Int) -> Unit = {},
     ) : BadgeConnection {
         val endpointWrites = mutableListOf<ByteArray>()
         val setReportWrites = mutableListOf<ByteArray>()
@@ -17,7 +22,8 @@ class BadgeWriterTest {
 
         private fun write(log: MutableList<ByteArray>, block: ByteArray): Int {
             log += block
-            if (log.size == throwAt) error("usb stack exploded")
+            onWrite(log.size)
+            if (log.size == throwAt) throw IllegalStateException("usb stack exploded")
             return if (log.size == failAt) -1 else block.size
         }
 
@@ -72,20 +78,34 @@ class BadgeWriterTest {
     }
 
     @Test
-    fun shortWriteAfterUnplugIsReportedAsUnplugged() {
-        val conn = FakeConnection(hasOutEndpoint = true, failAt = 2)
+    fun shortWriteWhileTheBadgeIsUnpluggedIsReportedAsUnplugged() {
         var unplugged = false
-        val outcome = BadgeWriter.write(blocks, conn, isUnplugged = { unplugged }) { sent, _ ->
-            if (sent == 1) unplugged = true
-        }
+        // The detach arrives while block 2 is on its way, and that write comes back short.
+        val conn = FakeConnection(hasOutEndpoint = true, failAt = 2, onWrite = { if (it == 2) unplugged = true })
+        val outcome = BadgeWriter.write(blocks, conn, isUnplugged = { unplugged })
         assertEquals(WriteOutcome.Unplugged, outcome)
+        assertEquals(2, conn.endpointWrites.size)
         assertEquals(1, conn.closed)
     }
 
     @Test
-    fun connectionIsClosedEvenWhenTheUsbStackThrows() {
+    fun cancellingStopsBeforeTheNextBlockAndCloses() {
+        val conn = FakeConnection(hasOutEndpoint = true)
+        var checks = 0
+        val thrown = runCatching {
+            BadgeWriter.write(blocks, conn, ensureActive = { if (++checks == 3) throw CancellationException("screen closed") })
+        }.exceptionOrNull()
+        assertTrue(thrown is CancellationException)
+        assertEquals(2, conn.endpointWrites.size)
+        assertEquals(1, conn.closed)
+    }
+
+    @Test
+    fun anExceptionFromTheUsbStackFailsThatBlock() {
         val conn = FakeConnection(hasOutEndpoint = true, throwAt = 2)
-        runCatching { BadgeWriter.write(blocks, conn) }
+        val outcome = BadgeWriter.write(blocks, conn)
+        assertEquals(WriteOutcome.Failed(block = 2, total = 5), outcome)
+        assertEquals(2, conn.endpointWrites.size)
         assertEquals(1, conn.closed)
     }
 }
