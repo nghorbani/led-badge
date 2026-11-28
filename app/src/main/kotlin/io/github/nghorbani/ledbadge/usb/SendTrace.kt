@@ -1,0 +1,114 @@
+package io.github.nghorbani.ledbadge.usb
+
+/** How a send talks to the badge; the USB test screen switches these to find out what it needs. */
+data class SendOptions(
+    /** Wait this long before each block; 0 sends the blocks back to back. */
+    val pauseMs: Long = 0,
+    /** Keep a read pending on the IN endpoint during the transfer, as the laptop's HID driver does. */
+    val readReplies: Boolean = false,
+)
+
+sealed interface TraceEvent {
+    /** Milliseconds since the send started. */
+    val atMs: Long
+}
+
+/** One block write: [result] is what the USB stack returned, [error] the exception it threw, if any. */
+data class BlockEvent(
+    val number: Int,
+    val result: Int,
+    val ok: Boolean,
+    override val atMs: Long,
+    val durationMs: Long,
+    val error: String? = null,
+) : TraceEvent
+
+data class DetachEvent(override val atMs: Long) : TraceEvent
+
+data class ReplyEvent(override val atMs: Long, val bytes: List<Byte>) : TraceEvent
+
+data class NoteEvent(override val atMs: Long, val text: String) : TraceEvent
+
+/**
+ * The timeline of one send, shown on the USB test screen so a screenshot tells where a transfer
+ * broke. Detach broadcasts and replies arrive on other threads, so recording is synchronized.
+ */
+class SendTrace(val options: SendOptions, private val clock: () -> Long = { System.nanoTime() / 1_000_000 }) {
+    private val start = clock()
+    private val events = mutableListOf<TraceEvent>()
+
+    fun now(): Long = clock() - start
+
+    @Synchronized
+    fun block(number: Int, result: Int, ok: Boolean, startMs: Long, durationMs: Long, error: String? = null) {
+        events += BlockEvent(number, result, ok, startMs, durationMs, error)
+    }
+
+    @Synchronized
+    fun detached() {
+        events += DetachEvent(now())
+    }
+
+    @Synchronized
+    fun reply(bytes: ByteArray) {
+        events += ReplyEvent(now(), bytes.toList())
+    }
+
+    @Synchronized
+    fun note(text: String) {
+        events += NoteEvent(now(), text)
+    }
+
+    @Synchronized
+    fun events(): List<TraceEvent> = events.sortedBy { it.atMs }
+
+    /** Short lines for the screen: runs of good blocks collapse into one line. */
+    fun lines(): List<String> {
+        val pause = if (options.pauseMs == 0L) "none" else "${options.pauseMs} ms"
+        val out = mutableListOf("Pause before each block: $pause. Read replies: ${if (options.readReplies) "on" else "off"}.")
+        val okRun = mutableListOf<BlockEvent>()
+        var replies = 0
+        fun flushRun() {
+            if (okRun.isNotEmpty()) out += okRunLine(okRun)
+            okRun.clear()
+        }
+        for (event in events()) {
+            if (event is BlockEvent && event.ok) {
+                okRun += event
+                continue
+            }
+            flushRun()
+            when (event) {
+                is BlockEvent -> out += "Block ${event.number} failed (${event.error ?: "returned ${event.result}"}) " +
+                    "at ${event.atMs} ms after ${event.durationMs} ms"
+                is DetachEvent -> out += "Badge detached at ${event.atMs} ms"
+                is ReplyEvent -> if (++replies <= MAX_REPLY_LINES) out += replyLine(event)
+                is NoteEvent -> out += event.text
+            }
+        }
+        flushRun()
+        if (replies > MAX_REPLY_LINES) out += "${replies - MAX_REPLY_LINES} more replies"
+        return out
+    }
+
+    private fun okRunLine(run: List<BlockEvent>): String {
+        val first = run.first()
+        if (run.size == 1) return "Block ${first.number} ok at ${first.atMs} ms, ${first.durationMs} ms"
+        val fastest = run.minOf { it.durationMs }
+        val slowest = run.maxOf { it.durationMs }
+        val each = if (fastest == slowest) "$fastest ms each" else "$fastest to $slowest ms each"
+        return "Blocks ${first.number}-${run.last().number} ok from ${first.atMs} ms, $each"
+    }
+
+    private fun replyLine(event: ReplyEvent): String {
+        val count = event.bytes.size
+        val hex = event.bytes.take(REPLY_BYTES_SHOWN).joinToString(" ") { "%02X".format(it.toInt() and 0xff) }
+        val more = if (count > REPLY_BYTES_SHOWN) " ..." else ""
+        return "Reply at ${event.atMs} ms, $count ${if (count == 1) "byte" else "bytes"}: $hex$more"
+    }
+
+    private companion object {
+        const val MAX_REPLY_LINES = 10
+        const val REPLY_BYTES_SHOWN = 8
+    }
+}

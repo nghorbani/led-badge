@@ -1,5 +1,8 @@
 package io.github.nghorbani.ledbadge.usb
 
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -8,17 +11,23 @@ import org.junit.Test
 class BadgeWriterTest {
     /**
      * Records every write; `failAt` makes that 1-based block come back short, `throwAt` makes it
-     * throw, and `onWrite` runs with the block number before the write returns.
+     * throw, and `onWrite` runs with the block number before the write returns. Reads return the
+     * queued `replies` one by one, then time out.
      */
     private class FakeConnection(
         override val hasOutEndpoint: Boolean,
+        override val hasInEndpoint: Boolean = false,
         private val failAt: Int? = null,
         private val throwAt: Int? = null,
         private val onWrite: (block: Int) -> Unit = {},
+        replies: List<ByteArray> = emptyList(),
     ) : BadgeConnection {
         val endpointWrites = mutableListOf<ByteArray>()
         val setReportWrites = mutableListOf<ByteArray>()
-        var closed = 0
+        val replies = ConcurrentLinkedQueue(replies)
+        @Volatile var reads = 0
+        @Volatile var readsAfterClose = 0
+        @Volatile var closed = 0
 
         private fun write(log: MutableList<ByteArray>, block: ByteArray): Int {
             log += block
@@ -29,6 +38,18 @@ class BadgeWriterTest {
 
         override fun writeToEndpoint(block: ByteArray, timeoutMs: Int) = write(endpointWrites, block)
         override fun writeSetReport(block: ByteArray, timeoutMs: Int) = write(setReportWrites, block)
+
+        override fun readFromEndpoint(buffer: ByteArray, timeoutMs: Int): Int {
+            reads++
+            if (closed > 0) readsAfterClose++
+            val reply = replies.poll() ?: run {
+                Thread.sleep(1)
+                return -1
+            }
+            reply.copyInto(buffer)
+            return reply.size
+        }
+
         override fun close() {
             closed++
         }
@@ -107,5 +128,89 @@ class BadgeWriterTest {
         assertEquals(WriteOutcome.Failed(block = 2, total = 5), outcome)
         assertEquals(2, conn.endpointWrites.size)
         assertEquals(1, conn.closed)
+    }
+
+    @Test
+    fun noPauseUnlessAsked() {
+        val sleeps = mutableListOf<Long>()
+        BadgeWriter.write(blocks, FakeConnection(hasOutEndpoint = true), sleep = { sleeps += it })
+        assertTrue(sleeps.isEmpty())
+    }
+
+    @Test
+    fun pausesBeforeEveryBlockWhenAsked() {
+        val sleeps = mutableListOf<Long>()
+        val writes = mutableListOf<String>()
+        val conn = FakeConnection(hasOutEndpoint = true, onWrite = { writes += "write $it" })
+        val trace = SendTrace(SendOptions(pauseMs = 100))
+        BadgeWriter.write(blocks, conn, trace = trace, sleep = { sleeps += it; writes += "pause" })
+        assertEquals(List(5) { 100L }, sleeps)
+        assertEquals((1..5).flatMap { listOf("pause", "write $it") }, writes)
+    }
+
+    @Test
+    fun recordsEachBlockWithItsTiming() {
+        var now = 0L
+        val trace = SendTrace(SendOptions()) { now }
+        // Each write takes 2 ms on the fake clock; block 4 comes back short.
+        val conn = FakeConnection(hasOutEndpoint = true, failAt = 4, onWrite = { now += 2 })
+        BadgeWriter.write(blocks, conn, trace = trace)
+        assertEquals(
+            listOf(
+                BlockEvent(number = 1, result = 64, ok = true, atMs = 0, durationMs = 2),
+                BlockEvent(number = 2, result = 64, ok = true, atMs = 2, durationMs = 2),
+                BlockEvent(number = 3, result = 64, ok = true, atMs = 4, durationMs = 2),
+                BlockEvent(number = 4, result = -1, ok = false, atMs = 6, durationMs = 2),
+            ),
+            trace.events(),
+        )
+    }
+
+    @Test
+    fun anExceptionIsRecordedByName() {
+        val trace = SendTrace(SendOptions())
+        BadgeWriter.write(blocks, FakeConnection(hasOutEndpoint = true, throwAt = 2), trace = trace)
+        val failed = trace.events().filterIsInstance<BlockEvent>().last()
+        assertEquals(2, failed.number)
+        assertEquals("IllegalStateException", failed.error)
+    }
+
+    @Test
+    fun doesNotReadRepliesUnlessAsked() {
+        val conn = FakeConnection(hasOutEndpoint = true, hasInEndpoint = true, replies = listOf(byteArrayOf(1)))
+        BadgeWriter.write(blocks, conn)
+        assertEquals(0, conn.reads)
+    }
+
+    @Test
+    fun readsRepliesDuringTheTransferAndStopsBeforeClosing() {
+        val taken = CountDownLatch(1)
+        lateinit var conn: FakeConnection
+        // Block 5 waits until the reader has picked up the reply, so the test does not race it.
+        conn = FakeConnection(
+            hasOutEndpoint = true,
+            hasInEndpoint = true,
+            replies = listOf(byteArrayOf(0x55, 0x66)),
+            onWrite = { if (it == 5) taken.await(2, TimeUnit.SECONDS) },
+        )
+        val probe = Thread { while (conn.replies.isNotEmpty()) Thread.sleep(1); taken.countDown() }.apply { start() }
+        val trace = SendTrace(SendOptions(readReplies = true))
+        val outcome = BadgeWriter.write(blocks, conn, trace = trace)
+        probe.join(2000)
+        assertEquals(WriteOutcome.Done(blocks = 5, viaSetReport = false), outcome)
+        val replies = trace.events().filterIsInstance<ReplyEvent>()
+        assertEquals(listOf(listOf<Byte>(0x55, 0x66)), replies.map { it.bytes })
+        assertTrue(conn.reads > 0)
+        assertEquals(0, conn.readsAfterClose)
+        assertEquals(1, conn.closed)
+    }
+
+    @Test
+    fun saysSoWhenThereIsNoInEndpointToRead() {
+        val conn = FakeConnection(hasOutEndpoint = true, hasInEndpoint = false)
+        val trace = SendTrace(SendOptions(readReplies = true)) { 0L }
+        BadgeWriter.write(blocks, conn, trace = trace)
+        assertEquals(0, conn.reads)
+        assertTrue(trace.events().contains(NoteEvent(atMs = 0, text = "The badge has no IN endpoint, so no replies were read")))
     }
 }

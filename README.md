@@ -10,7 +10,7 @@ Berrybase LED Name Tag. Bluetooth badges are not supported.
 
 ## Status
 
-Work in progress. Version 0.1.0 is a USB test: it shows what the phone sees of the badge and sends
+Work in progress. Version 0.1 is a USB test: it shows what the phone sees of the badge and sends
 the bundled set A (eight banks) to it. The editor follows.
 
 ## Install
@@ -38,7 +38,11 @@ bb8a4e5e83095fe41377f2ab181c61cd384a69df498495ea748ac0d8a31bcc3f
    `M1-8` shows; it then loops through the eight banks.
 
 The diagnostics card lists the phone model, Android version and the badge's USB interfaces and
-endpoints. If sending fails, a screenshot of that card helps.
+endpoints. After each send, a second card shows the timeline: how long each block took, which
+block failed, when the badge dropped off the bus and anything it sent back. Two switches change
+how the next send talks to the badge: a 100 ms pause before each block, and a read kept pending
+on the badge's IN endpoint during the transfer. If sending fails, a screenshot of both cards
+helps.
 
 ## Build
 

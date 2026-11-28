@@ -53,7 +53,12 @@ class BadgeUsb(private val context: Context) {
 
     fun findBadge(): UsbDevice? = manager?.deviceList?.values?.firstOrNull(::isBadge)
 
-    suspend fun send(buffer: ByteArray, onProgress: (sent: Int, total: Int) -> Unit): SendResult {
+    /** [trace] records every block, the detach time and any replies, for the USB test screen. */
+    suspend fun send(
+        buffer: ByteArray,
+        trace: SendTrace = SendTrace(SendOptions()),
+        onProgress: (sent: Int, total: Int) -> Unit,
+    ): SendResult {
         val usb = manager
         if (!hasUsbHost() || usb == null) return SendResult.Error(SendError.NoUsbHost)
         val blocks = try {
@@ -71,7 +76,7 @@ class BadgeUsb(private val context: Context) {
         }
         if (!isAttached(usb, device)) return SendResult.Error(SendError.NotFound)
         // Closing the screen cancels the scope; the writer stops before the next block.
-        return withContext(Dispatchers.IO) { writeTo(usb, device, blocks, { ensureActive() }, onProgress) }
+        return withContext(Dispatchers.IO) { writeTo(usb, device, blocks, trace, { ensureActive() }, onProgress) }
     }
 
     private fun isAttached(usb: UsbManager, device: UsbDevice): Boolean = usb.deviceList.containsKey(device.deviceName)
@@ -80,6 +85,7 @@ class BadgeUsb(private val context: Context) {
         usb: UsbManager,
         device: UsbDevice,
         blocks: List<ByteArray>,
+        trace: SendTrace,
         ensureActive: () -> Unit,
         onProgress: (Int, Int) -> Unit,
     ): SendResult {
@@ -87,7 +93,7 @@ class BadgeUsb(private val context: Context) {
         val detachReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 val gone = IntentCompat.getParcelableExtra(intent, UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
-                if (gone == null || gone.deviceName == device.deviceName) unplugged.set(true)
+                if ((gone == null || gone.deviceName == device.deviceName) && !unplugged.getAndSet(true)) trace.detached()
             }
         }
         ContextCompat.registerReceiver(
@@ -102,8 +108,10 @@ class BadgeUsb(private val context: Context) {
                     return SendResult.Error(if (unplugged.get()) SendError.Unplugged else SendError.ClaimFailed)
             }
             val outcome = BadgeWriter.write(
-                blocks, connection, isUnplugged = unplugged::get, ensureActive = ensureActive, onProgress = onProgress,
+                blocks, connection, trace,
+                isUnplugged = unplugged::get, ensureActive = ensureActive, onProgress = onProgress,
             )
+            if (outcome is WriteOutcome.Failed) waitForDetach(unplugged, trace)
             return when (outcome) {
                 is WriteOutcome.Done -> SendResult.Sent(outcome.blocks, outcome.viaSetReport)
                 is WriteOutcome.Failed -> SendResult.Error(SendError.WriteFailed(outcome.block, outcome.total))
@@ -112,6 +120,16 @@ class BadgeUsb(private val context: Context) {
         } finally {
             context.unregisterReceiver(detachReceiver)
         }
+    }
+
+    /**
+     * A badge that restarts drops off the bus a moment after its last block fails. Waiting briefly
+     * for the detach broadcast lets the log tell a restart from a badge that stopped answering.
+     */
+    private fun waitForDetach(unplugged: AtomicBoolean, trace: SendTrace) {
+        val deadline = trace.now() + DETACH_WAIT_MS
+        while (!unplugged.get() && trace.now() < deadline) Thread.sleep(DETACH_POLL_MS)
+        if (!unplugged.get()) trace.note("Badge still attached $DETACH_WAIT_MS ms after the failure")
     }
 
     private suspend fun requestPermission(usb: UsbManager, device: UsbDevice): Boolean =
@@ -136,6 +154,8 @@ class BadgeUsb(private val context: Context) {
 
     companion object {
         private const val ACTION_USB_PERMISSION = "io.github.nghorbani.ledbadge.USB_PERMISSION"
+        private const val DETACH_WAIT_MS = 1500L
+        private const val DETACH_POLL_MS = 20L
 
         fun isBadge(device: UsbDevice): Boolean =
             device.vendorId == BadgeProtocol.VENDOR_ID && device.productId == BadgeProtocol.PRODUCT_ID
@@ -153,12 +173,17 @@ class AndroidBadgeConnection private constructor(
     private val connection: UsbDeviceConnection,
     private val usbInterface: UsbInterface,
     private val outEndpoint: UsbEndpoint?,
+    private val inEndpoint: UsbEndpoint?,
 ) : BadgeConnection {
     override val hasOutEndpoint: Boolean get() = outEndpoint != null
+    override val hasInEndpoint: Boolean get() = inEndpoint != null
 
     // bulkTransfer also drives interrupt endpoints on Android (usbfs picks the transfer type).
     override fun writeToEndpoint(block: ByteArray, timeoutMs: Int): Int =
         connection.bulkTransfer(outEndpoint, block, block.size, timeoutMs)
+
+    override fun readFromEndpoint(buffer: ByteArray, timeoutMs: Int): Int =
+        connection.bulkTransfer(inEndpoint, buffer, buffer.size, timeoutMs)
 
     override fun writeSetReport(block: ByteArray, timeoutMs: Int): Int =
         connection.controlTransfer(
@@ -186,11 +211,12 @@ class AndroidBadgeConnection private constructor(
                 connection.close()
                 return OpenResult.ClaimFailed
             }
-            val out = (0 until usbInterface.endpointCount).map(usbInterface::getEndpoint).firstOrNull {
-                it.direction == UsbConstants.USB_DIR_OUT &&
-                    (it.type == UsbConstants.USB_ENDPOINT_XFER_INT || it.type == UsbConstants.USB_ENDPOINT_XFER_BULK)
+            val endpoints = (0 until usbInterface.endpointCount).map(usbInterface::getEndpoint).filter {
+                it.type == UsbConstants.USB_ENDPOINT_XFER_INT || it.type == UsbConstants.USB_ENDPOINT_XFER_BULK
             }
-            return OpenResult.Opened(AndroidBadgeConnection(connection, usbInterface, out))
+            val out = endpoints.firstOrNull { it.direction == UsbConstants.USB_DIR_OUT }
+            val inbound = endpoints.firstOrNull { it.direction == UsbConstants.USB_DIR_IN }
+            return OpenResult.Opened(AndroidBadgeConnection(connection, usbInterface, out, inbound))
         }
     }
 }
