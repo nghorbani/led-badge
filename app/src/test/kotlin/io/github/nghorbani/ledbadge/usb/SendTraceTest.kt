@@ -5,7 +5,7 @@ import org.junit.Test
 
 class SendTraceTest {
     private var now = 5000L
-    private fun trace(options: SendOptions = SendOptions()) = SendTrace(options) { now }
+    private fun trace(options: SendOptions = SendOptions(readReplies = false)) = SendTrace(options) { now }
 
     @Test
     fun timesCountFromTheStartOfTheSend() {

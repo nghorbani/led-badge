@@ -39,10 +39,14 @@ bb8a4e5e83095fe41377f2ab181c61cd384a69df498495ea748ac0d8a31bcc3f
 
 The diagnostics card lists the phone model, Android version and the badge's USB interfaces and
 endpoints. After each send, a second card shows the timeline: how long each block took, which
-block failed, when the badge dropped off the bus and anything it sent back. Two switches change
-how the next send talks to the badge: a 100 ms pause before each block, and a read kept pending
-on the badge's IN endpoint during the transfer. If sending fails, a screenshot of both cards
-helps.
+block failed, when the badge dropped off the bus and anything it sent back. If sending fails, a
+screenshot of both cards helps.
+
+The app keeps a read pending on the badge's IN endpoint during every send. To write to the badge,
+Android has to detach the system's HID driver, and without that driver nothing reads what the
+badge sends back; on the first phone tested, the badge then restarted at block 3 of 109. Two
+switches on the test screen change how the next send talks to the badge: "Read the badge's
+replies" (on by default) and a 100 ms pause before each block.
 
 ## Build
 

@@ -4,8 +4,12 @@ package io.github.nghorbani.ledbadge.usb
 data class SendOptions(
     /** Wait this long before each block; 0 sends the blocks back to back. */
     val pauseMs: Long = 0,
-    /** Keep a read pending on the IN endpoint during the transfer, as the laptop's HID driver does. */
-    val readReplies: Boolean = false,
+    /**
+     * Keep a read pending on the IN endpoint during the transfer, as the laptop's HID driver does.
+     * Claiming the interface on Android detaches that driver; with nobody reading its replies the
+     * badge restarted at block 3 of 109 (Galaxy S25, Android 17), with this read it took all 109.
+     */
+    val readReplies: Boolean = true,
 )
 
 sealed interface TraceEvent {

@@ -162,7 +162,7 @@ class BadgeWriterTest {
                 BlockEvent(number = 3, result = 64, ok = true, atMs = 4, durationMs = 2),
                 BlockEvent(number = 4, result = -1, ok = false, atMs = 6, durationMs = 2),
             ),
-            trace.events(),
+            trace.events().filterIsInstance<BlockEvent>(),
         )
     }
 
@@ -176,14 +176,14 @@ class BadgeWriterTest {
     }
 
     @Test
-    fun doesNotReadRepliesUnlessAsked() {
+    fun doesNotReadRepliesWhenTurnedOff() {
         val conn = FakeConnection(hasOutEndpoint = true, hasInEndpoint = true, replies = listOf(byteArrayOf(1)))
-        BadgeWriter.write(blocks, conn)
+        BadgeWriter.write(blocks, conn, trace = SendTrace(SendOptions(readReplies = false)))
         assertEquals(0, conn.reads)
     }
 
     @Test
-    fun readsRepliesDuringTheTransferAndStopsBeforeClosing() {
+    fun readsRepliesByDefaultAndStopsBeforeClosing() {
         val taken = CountDownLatch(1)
         lateinit var conn: FakeConnection
         // Block 5 waits until the reader has picked up the reply, so the test does not race it.
@@ -194,7 +194,8 @@ class BadgeWriterTest {
             onWrite = { if (it == 5) taken.await(2, TimeUnit.SECONDS) },
         )
         val probe = Thread { while (conn.replies.isNotEmpty()) Thread.sleep(1); taken.countDown() }.apply { start() }
-        val trace = SendTrace(SendOptions(readReplies = true))
+        // The badge restarts mid-transfer when nobody reads its replies, so a default send reads them.
+        val trace = SendTrace(SendOptions())
         val outcome = BadgeWriter.write(blocks, conn, trace = trace)
         probe.join(2000)
         assertEquals(WriteOutcome.Done(blocks = 5, viaSetReport = false), outcome)
