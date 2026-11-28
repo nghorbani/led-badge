@@ -10,9 +10,9 @@ from dataclasses import dataclass, field
 
 from badge import device
 from badge.gfx import Canvas, hstack, text
+from badge.layout import FRAME_W
 from badge.scenes import MODE, SETS, slot_canvas
 
-FRAME_W = 48
 RULER_W = 200  # width of each scroll-speed ruler; one pass shows RULER_W + 44 columns
 
 

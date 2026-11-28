@@ -112,7 +112,8 @@ preview as approximate.
 - `fixtures/golden/`: reference buffers (`badge.bin`) and bank bitmaps (`slotN.png`, one pixel
   per LED) for two complete 8-bank sets. Tests for both the Python tools and the app compare
   against them; header bytes 38..43 hold the build time and are ignored.
-  `fixtures/header_vectors.json` pins the app's header encoder to the Python one.
+  `fixtures/header_vectors.json` holds headers from the Python encoder for every mode, speed,
+  brightness, blink and border case; the app's header encoder will be tested against it.
 
 ## Credits
 

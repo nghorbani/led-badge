@@ -4,10 +4,11 @@
     uv run python release.py --notes notes.md --dry-run   (all checks and the build, no tag or upload)
 
 The version comes from gradle.properties. The script refuses when the tree is not a clean main,
-the tag exists, the version is not newer than the latest release, the notes or the APK contain a
-private pattern (read from .git/info/private-patterns, which stays out of the repository) or dash
-punctuation, or the APK is not signed with the release key. After the upload it downloads the
-asset again and compares its SHA-256.
+the version is released already or its tag points at another commit, the version is not newer than
+the latest release, the notes or the APK contain a private pattern (read from
+.git/info/private-patterns, which stays out of the repository) or dash punctuation, or the APK is
+not signed with the release key. A run that failed after tagging HEAD resumes where it stopped.
+After the upload it downloads the asset again and compares its SHA-256.
 """
 
 import argparse
@@ -61,8 +62,11 @@ def read_patterns(repo):
     path = (Path(repo) / common / "info" / "private-patterns").resolve()
     if not path.is_file():
         raise SystemExit(f"missing {path}: the private pattern list is required for a release")
-    return [p.strip() for p in path.read_text(encoding="utf-8").splitlines()
-            if p.strip() and not p.startswith("#")]
+    lines = (line.strip() for line in path.read_text(encoding="utf-8").splitlines())
+    patterns = [line for line in lines if line and not line.startswith("#")]
+    if not patterns:
+        raise SystemExit(f"{path} has no patterns: the private pattern list is required for a release")
+    return patterns
 
 
 def note_hits(text, patterns):
@@ -78,6 +82,8 @@ def note_hits(text, patterns):
 
 def apk_hits(apk, patterns):
     """(entry, matched bytes) for private patterns anywhere in the APK, UTF-16 text included."""
+    if not patterns:
+        return []
     rx = re.compile("|".join(f"(?:{p})" for p in patterns).encode(), re.I)
     hits = []
     with zipfile.ZipFile(apk) as z:
@@ -110,12 +116,37 @@ def run(*cmd, cwd=REPO, capture=True):
     return result.stdout if capture else ""
 
 
+PROPERTY = re.compile(r"((?:\\.|[^\\=:\s])*)\s*[=:]?\s*(.*)", re.S)
+PROPERTY_ESCAPE = re.compile(r"\\(u[0-9a-fA-F]{4}|.)", re.S)
+CONTROL = {"t": "\t", "n": "\n", "r": "\r", "f": "\f"}
+
+
+def _unescape(text):
+    def one(m):
+        s = m.group(1)
+        return chr(int(s[1:], 16)) if len(s) == 5 else CONTROL.get(s, s)
+    return PROPERTY_ESCAPE.sub(one, text)
+
+
+def parse_properties(text):
+    """key=value pairs as java.util.Properties.load reads them, the way Gradle reads local.properties:
+    # and ! comments, =, : or whitespace as separator, backslash escapes and continuation lines."""
+    props = {}
+    lines = iter(text.splitlines())
+    for raw in lines:
+        line = raw.lstrip()
+        if not line or line[0] in "#!":
+            continue
+        while (len(line) - len(line.rstrip("\\"))) % 2:
+            line = line[:-1] + next(lines, "").lstrip()
+        key, value = PROPERTY.match(line).groups()
+        props[_unescape(key)] = _unescape(value)
+    return props
+
+
 def local_properties():
     path = REPO / "local.properties"
-    if not path.is_file():
-        return {}
-    return dict(line.split("=", 1) for line in path.read_text(encoding="utf-8").splitlines()
-                if "=" in line and not line.startswith("#"))
+    return parse_properties(path.read_text(encoding="utf-8")) if path.is_file() else {}
 
 
 def apk_paths():
@@ -148,10 +179,51 @@ def check_tree():
         raise SystemExit("main is not equal to origin/main")
 
 
-def latest_release_tag():
-    out = subprocess.run(["gh", "release", "view", "--json", "tagName", "--jq", ".tagName"], cwd=REPO,
-                         capture_output=True, text=True)
-    return out.stdout.strip() or None if out.returncode == 0 else None
+def release_lookup(result):
+    """Tag name from `gh release view`, None when there is no such release; any other failure stops."""
+    if result.returncode == 0:
+        return result.stdout.strip() or None
+    if "release not found" in (result.stderr or "").lower():
+        return None
+    raise SystemExit(f"could not look up the releases: {(result.stderr or '').strip()}")
+
+
+def release_tag(*tag):
+    """The latest release's tag, or with a tag argument that tag if it has a release; None otherwise."""
+    return release_lookup(subprocess.run(["gh", "release", "view", *tag, "--json", "tagName", "--jq",
+                                          ".tagName"], cwd=REPO, capture_output=True, text=True))
+
+
+def tag_plan(tag, local, remote, head, released):
+    """What publishing still needs: "create" the tag, "push" it, or only "publish" the release.
+
+    local is (tag object, commit) of the local tag or None, remote the tag object on origin or None.
+    A run that failed after tagging resumes on the next run, as long as the tag is on HEAD, origin
+    has the same tag and the release does not exist yet."""
+    if released:
+        raise SystemExit(f"{tag} is released already; a published version is never replaced")
+    if local is None:
+        if remote:
+            raise SystemExit(f"tag {tag} exists only on origin; fetch it and check where it points")
+        return "create"
+    tag_object, commit = local
+    if commit != head:
+        raise SystemExit(f"tag {tag} points at {commit[:7]}, not at HEAD {head[:7]}")
+    if remote is None:
+        return "push"
+    if remote != tag_object:
+        raise SystemExit(f"tag {tag} on origin differs from the local one; check both by hand")
+    return "publish"
+
+
+def tag_state(tag):
+    """(local tag object and commit or None, tag object on origin or None) for tag_plan."""
+    local = None
+    if run("git", "tag", "--list", tag).strip():
+        local = (run("git", "rev-parse", f"refs/tags/{tag}").strip(),
+                 run("git", "rev-parse", f"refs/tags/{tag}^{{commit}}").strip())
+    remote = run("git", "ls-remote", "--tags", "origin", f"refs/tags/{tag}").split()
+    return local, (remote[0] if remote else None)
 
 
 def verify_apk(apk, version, patterns):
@@ -170,19 +242,24 @@ def verify_apk(apk, version, patterns):
         raise SystemExit(f"APK contains private text in {sorted({name for name, _ in hits})}")
 
 
-def main():
+def parse_args(argv=None):
     ap = argparse.ArgumentParser(description="Publish one Badge Studio release.")
-    ap.add_argument("--notes", required=True, type=Path, help="release notes (Markdown)")
+    ap.add_argument("--notes", required=True, type=lambda p: Path(p).resolve(),
+                    help="release notes (Markdown)")
     ap.add_argument("--dry-run", action="store_true", help="run every check and the build, publish nothing")
-    args = ap.parse_args()
+    return ap.parse_args(argv)
+
+
+def main():
+    args = parse_args()
 
     check_tree()
     version = read_version(REPO)
     tag = f"v{version}"
     version_code(version)
-    if run("git", "tag", "--list", tag).strip() or run("git", "ls-remote", "--tags", "origin", tag).strip():
-        raise SystemExit(f"tag {tag} exists already; a published version is never replaced")
-    latest = latest_release_tag()
+    head = run("git", "rev-parse", "HEAD").strip()
+    plan = tag_plan(tag, *tag_state(tag), head, released=release_tag(tag) is not None)
+    latest = release_tag()
     if not is_newer(version, latest):
         raise SystemExit(f"{version} is not newer than the latest release {latest}")
     patterns = read_patterns(REPO)
@@ -205,9 +282,10 @@ def main():
         print("dry run: no tag, no release")
         return
 
-    commit = run("git", "rev-parse", "HEAD").strip()
-    run("git", "tag", "-a", tag, "-m", title, commit)
-    run("git", "push", "-q", "origin", tag)
+    if plan == "create":
+        run("git", "tag", "-a", tag, "-m", title, head)
+    if plan in ("create", "push"):
+        run("git", "push", "-q", "origin", tag)
     run("gh", "release", "create", tag, "--verify-tag", "--title", title, "--notes-file", str(args.notes),
         str(apk))
     with tempfile.TemporaryDirectory() as tmp:

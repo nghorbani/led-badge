@@ -3,8 +3,8 @@
 from dataclasses import dataclass, field
 
 from badge.gfx import SPR, Canvas, gap, hstack, mirror, sprite, text
+from badge.layout import FRAME_W, SCROLL_GAP
 
-FRAME_W = 48  # animation frame width on the wire (44 visible)
 SAFE_X = 4  # content lives in columns 4..43, visible whichever 4 columns the badge drops
 SAFE_W = 40
 
@@ -322,8 +322,6 @@ SETS = {"A": set_a, "B": set_b}
 
 # The scroll gags as the app's sprites (name: piece builder).
 GAGS = {"chase": chase, "duck_quack": duck_gag, "snail_race": snail_gag}
-
-SCROLL_GAP = 18  # blank columns between two scroll pieces
 
 
 def slot_canvas(slot):

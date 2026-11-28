@@ -1,5 +1,6 @@
 """The release rules that need no network: version, notes, APK checks."""
 
+import subprocess
 import zipfile
 
 import pytest
@@ -64,3 +65,116 @@ def test_apk_scan_finds_plain_and_utf16_text(tmp_path):
         z.writestr("res/a.txt", b"nothing here")
         z.writestr("res/b.arsc", "Secret Board".encode("utf-16-le"))
     assert [name for name, _ in release.apk_hits(apk, ["secret\\s+board"])] == ["res/b.arsc"]
+
+
+def test_notes_path_is_resolved_against_the_callers_directory(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert release.parse_args(["--notes", "notes.md"]).notes == tmp_path / "notes.md"
+
+
+def test_properties_are_read_the_way_java_reads_them():
+    text = "\n".join([
+        "# comment",
+        "! also a comment",
+        "",
+        r"sdk.dir=C\:\\Android\\Sdk",
+        "buildRoot = D:/builds/led-badge",
+        r"spaced\ key: value",
+        "long=first\\",
+        "     second",
+        r"unicode=caf\u00e9",
+    ])
+    assert release.parse_properties(text) == {
+        "sdk.dir": "C:\\Android\\Sdk",
+        "buildRoot": "D:/builds/led-badge",
+        "spaced key": "value",
+        "long": "firstsecond",
+        "unicode": "caf" + chr(0xE9),
+    }
+
+
+def gh_result(code, out="", err=""):
+    return subprocess.CompletedProcess(["gh"], code, out, err)
+
+
+def test_release_lookup_reads_the_tag():
+    assert release.release_lookup(gh_result(0, "v0.1.2\n")) == "v0.1.2"
+
+
+def test_release_lookup_treats_not_found_as_no_release():
+    assert release.release_lookup(gh_result(1, err="release not found\n")) is None
+
+
+def test_release_lookup_stops_on_any_other_error():
+    with pytest.raises(SystemExit, match="HTTP 502"):
+        release.release_lookup(gh_result(1, err="HTTP 502: Bad Gateway\n"))
+
+
+HEAD = "a" * 40
+TAG = "c" * 40  # the annotated tag object
+
+
+def plan(local=None, remote=None, released=False):
+    return release.tag_plan("v0.1.3", local, remote, HEAD, released)
+
+
+def test_tag_plan_creates_a_new_tag():
+    assert plan() == "create"
+
+
+def test_tag_plan_resumes_a_publication_that_failed_after_the_tag():
+    assert plan(local=(TAG, HEAD)) == "push"
+    assert plan(local=(TAG, HEAD), remote=TAG) == "publish"
+
+
+def test_tag_plan_never_replaces_a_release():
+    with pytest.raises(SystemExit, match="never replaced"):
+        plan(local=(TAG, HEAD), remote=TAG, released=True)
+
+
+def test_tag_plan_refuses_a_tag_on_another_commit():
+    with pytest.raises(SystemExit, match="points at"):
+        plan(local=(TAG, "b" * 40), remote=TAG)
+
+
+def test_tag_plan_refuses_a_remote_tag_missing_locally():
+    with pytest.raises(SystemExit, match="only on origin"):
+        plan(remote=TAG)
+
+
+def test_tag_plan_refuses_a_remote_tag_that_differs_from_the_local_one():
+    with pytest.raises(SystemExit, match="differs"):
+        plan(local=(TAG, HEAD), remote="d" * 40)
+
+
+def git_repo(path):
+    subprocess.run(["git", "init", "-q", str(path)], check=True)
+    return path / ".git" / "info" / "private-patterns"
+
+
+def test_read_patterns_skips_comments_and_blank_lines(tmp_path):
+    patterns = git_repo(tmp_path)
+    patterns.parent.mkdir(parents=True, exist_ok=True)
+    patterns.write_text("# private names\n\nsecret\\s+board\n  # indented comment\nexample\\.org\n")
+    assert release.read_patterns(tmp_path) == ["secret\\s+board", "example\\.org"]
+
+
+def test_read_patterns_refuses_a_missing_file(tmp_path):
+    git_repo(tmp_path)
+    with pytest.raises(SystemExit, match="missing"):
+        release.read_patterns(tmp_path)
+
+
+def test_read_patterns_refuses_a_file_without_patterns(tmp_path):
+    patterns = git_repo(tmp_path)
+    patterns.parent.mkdir(parents=True, exist_ok=True)
+    patterns.write_text("# only a comment\n\n")
+    with pytest.raises(SystemExit, match="no patterns"):
+        release.read_patterns(tmp_path)
+
+
+def test_apk_scan_without_patterns_finds_nothing(tmp_path):
+    apk = tmp_path / "app.apk"
+    with zipfile.ZipFile(apk, "w") as z:
+        z.writestr("res/a.txt", b"anything")
+    assert release.apk_hits(apk, []) == []

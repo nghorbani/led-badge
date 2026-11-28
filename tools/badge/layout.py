@@ -13,7 +13,7 @@ from badge.gfx import Canvas, gap, hstack
 SHORTCODE = re.compile(r":([a-z0-9_]{1,32}):")
 SCROLL_MODES = {0, 1, 2, 3}
 ANIMATION = 5
-FRAME_W = 48
+FRAME_W = 48  # animation frame width on the wire (44 visible); still-type banks are one frame
 SCROLL_GAP = 18  # blank columns between two messages of a scroll bank
 
 
