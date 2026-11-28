@@ -105,12 +105,15 @@ class TextLayout(private val assets: BadgeAssets, private val rasterizer: GlyphR
         /** What a character with no glyph and no phone font looks like: an empty box. */
         private val MISSING = Bitmap1.fromRows(listOf("#####") + List(7) { "#...#" } + listOf("#####"), top = 1)
 
+        /** No-break space, figure space and narrow no-break space: not whitespace to Java. */
+        private const val NO_BREAK_SPACES = "\u00A0\u2007\u202F"
+
         /** NFC, and every kind of space as a plain space. Positions refer to this text. */
         fun normalise(text: String): String {
             val nfc = Normalizer.normalize(text, Normalizer.Form.NFC)
             return String(CharArray(nfc.length) { i ->
                 val c = nfc[i]
-                if (Character.isWhitespace(c) || c == ' ' || c == ' ' || c == ' ') ' ' else c
+                if (Character.isWhitespace(c) || c in NO_BREAK_SPACES) ' ' else c
             })
         }
 

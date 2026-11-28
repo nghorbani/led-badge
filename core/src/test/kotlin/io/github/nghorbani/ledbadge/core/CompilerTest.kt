@@ -100,6 +100,21 @@ class CompilerTest {
     }
 
     @Test
+    fun aFrameCountBeyondIntWidthIsTooLargeNotACrash() {
+        val frame = frame(0)
+        val frames = object : AbstractList<Frame>() {
+            override val size = 50_000_000
+            override fun get(index: Int) = frame
+        }
+        val bank = Bank(mode = BankMode.ANIMATION, frames = frames)
+        assertTrue(renderer.measure(bank) > Budget.MAX_BANK_PX)
+        assertNull(renderer.render(bank))
+        val compiled = compiler.compile(project(bank), now)
+        assertTrue(compiled is Compiled.TooLarge)
+        assertTrue(compiled.budget.overBy > 0)
+    }
+
+    @Test
     fun exactlyFullBadgeSendsAndOneMoreColumnDoesNot() {
         // 123 frames are 738 byte-columns, the whole badge
         val full = compiler.compile(project(anim(123)), now)

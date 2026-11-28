@@ -42,10 +42,20 @@ class BankRenderer(private val layout: TextLayout) {
         else -> throw IllegalArgumentException("bank mode must be 0..8, got ${bank.mode}")
     }
 
-    private fun width(bank: Bank, laid: List<LaidText>): Int = when {
-        bank.mode == BankMode.ANIMATION -> bank.frames.size * BadgeLimits.FRAME_WIDTH
-        bank.mode in BankMode.SCROLL -> laid.sumOf { it.width } + BadgeLimits.SCROLL_GAP * (laid.size - 1).coerceAtLeast(0)
-        laid.isEmpty() -> 0
-        else -> laid.first().width.coerceAtLeast(BadgeLimits.FRAME_WIDTH)
+    /** Counted in Long and capped at [MAX_MEASURED_PX], so a huge bank from a bad file cannot overflow. */
+    private fun width(bank: Bank, laid: List<LaidText>): Int {
+        val wide: Long = when {
+            bank.mode == BankMode.ANIMATION -> bank.frames.size.toLong() * BadgeLimits.FRAME_WIDTH
+            bank.mode in BankMode.SCROLL ->
+                laid.sumOf { it.width.toLong() } + BadgeLimits.SCROLL_GAP.toLong() * (laid.size - 1).coerceAtLeast(0)
+            laid.isEmpty() -> 0
+            else -> laid.first().width.coerceAtLeast(BadgeLimits.FRAME_WIDTH).toLong()
+        }
+        return wide.coerceAtMost(MAX_MEASURED_PX.toLong()).toInt()
+    }
+
+    companion object {
+        /** Any width above this is reported as this; eight such banks still sum within an Int. */
+        const val MAX_MEASURED_PX = Int.MAX_VALUE / BadgeLimits.BANKS / 8 * 8
     }
 }

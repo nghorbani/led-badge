@@ -118,6 +118,8 @@ class TextLayoutTest {
     fun phoneQuotesAndSpacesUseTheFont() {
         assertEquals(listOf("g:I", "g:\u2019", "g:M"), kinds("I\u2019M"))
         assertEquals(listOf("g:A", "g: ", "g:B"), kinds("A\u00A0B"))
+        assertEquals(listOf("g:1", "g: ", "g:0"), kinds("1\u20070"))
+        assertEquals(listOf("g:A", "g: ", "g:B"), kinds("A\u202FB"))
     }
 
     @Test
