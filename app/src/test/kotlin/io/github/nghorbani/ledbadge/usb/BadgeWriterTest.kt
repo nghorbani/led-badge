@@ -22,6 +22,7 @@ class BadgeWriterTest {
         private val throwAt: Int? = null,
         private val onWrite: (block: Int) -> Unit = {},
         replies: List<ByteArray> = emptyList(),
+        private val onRead: () -> Unit = {},
     ) : BadgeConnection {
         val endpointWrites = mutableListOf<ByteArray>()
         val setReportWrites = mutableListOf<ByteArray>()
@@ -43,6 +44,7 @@ class BadgeWriterTest {
         override fun readFromEndpoint(buffer: ByteArray, timeoutMs: Int): Int {
             reads++
             if (closed > 0) readsAfterClose++
+            onRead()
             val reply = replies.poll() ?: run {
                 Thread.sleep(1)
                 return -1
@@ -57,6 +59,12 @@ class BadgeWriterTest {
     }
 
     private val blocks = List(5) { i -> ByteArray(64) { i.toByte() } }
+
+    private fun waitUntil(condition: () -> Boolean): Boolean {
+        val deadline = System.nanoTime() + 2_000_000_000L
+        while (!condition() && System.nanoTime() < deadline) Thread.sleep(5)
+        return condition()
+    }
 
     @Test
     fun writesEveryBlockToTheOutEndpointInOrder() {
@@ -235,16 +243,65 @@ class BadgeWriterTest {
     }
 
     @Test
-    fun closesTheConnectionEvenWhenStoppingTheReaderIsInterrupted() {
+    fun anInterruptedStopKeepsTheFlagAndStillClosesOnce() {
         val conn = FakeConnection(
             hasOutEndpoint = true,
             hasInEndpoint = true,
             onWrite = { if (it == 5) Thread.currentThread().interrupt() },
         )
-        val thrown = runCatching { BadgeWriter.write(blocks, conn) }.exceptionOrNull()
-        Thread.interrupted() // clear the flag for the tests that follow
-        assertTrue(thrown is InterruptedException)
+        val outcome = BadgeWriter.write(blocks, conn)
+        assertTrue(Thread.interrupted()) // the interrupt stays set for the caller; this also clears it
+        assertEquals(WriteOutcome.Done(blocks = 5, viaSetReport = false), outcome)
+        assertTrue(waitUntil { conn.closed == 1 })
+        Thread.sleep(20)
         assertEquals(1, conn.closed)
+        assertEquals(0, conn.readsAfterClose)
+    }
+
+    @Test
+    fun anInterruptedStartStillStopsTheReader() {
+        val conn = FakeConnection(hasOutEndpoint = true, hasInEndpoint = true)
+        Thread.currentThread().interrupt() // the wait for the reader in start() throws at once
+        val thrown = runCatching { BadgeWriter.write(blocks, conn) }.exceptionOrNull()
+        Thread.interrupted()
+        assertTrue(thrown is InterruptedException)
+        assertTrue(waitUntil { conn.closed == 1 })
+        Thread.sleep(50)
+        assertEquals(0, conn.readsAfterClose)
+    }
+
+    @Test
+    fun aReaderStuckInAReadClosesTheConnectionWhenTheReadReturns() {
+        val inRead = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val conn = FakeConnection(
+            hasOutEndpoint = true,
+            hasInEndpoint = true,
+            onRead = {
+                inRead.countDown()
+                release.await(5, TimeUnit.SECONDS)
+            },
+        )
+        val reader = ReplyReader(conn, SendTrace(SendOptions()), stopWaitMs = 50)
+        reader.start()
+        assertTrue(inRead.await(2, TimeUnit.SECONDS))
+        // The read does not return within the stop wait: the caller must not close under it.
+        assertEquals(false, reader.stop())
+        assertEquals(0, conn.closed)
+        release.countDown()
+        assertTrue(waitUntil { conn.closed == 1 })
+        assertEquals(0, conn.readsAfterClose)
+    }
+
+    @Test
+    fun unplugWithTheReaderRunningStopsItBeforeClosing() {
+        val conn = FakeConnection(hasOutEndpoint = true, hasInEndpoint = true)
+        var checks = 0
+        val outcome = BadgeWriter.write(blocks, conn, isUnplugged = { ++checks > 2 })
+        assertEquals(WriteOutcome.Unplugged, outcome)
+        assertEquals(1, conn.closed)
+        Thread.sleep(20)
+        assertEquals(0, conn.readsAfterClose)
     }
 
     @Test

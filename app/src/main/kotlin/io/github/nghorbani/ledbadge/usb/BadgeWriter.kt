@@ -56,7 +56,10 @@ object BadgeWriter {
         try {
             if (options.readReplies) {
                 if (connection.hasInEndpoint) {
-                    reader = ReplyReader(connection, trace).also { it.start() }
+                    // Held before it starts, so the cleanup below stops it even if start() throws.
+                    val started = ReplyReader(connection, trace)
+                    reader = started
+                    started.start()
                 } else {
                     trace.note("The badge has no IN endpoint, so no replies were read")
                 }
@@ -88,13 +91,9 @@ object BadgeWriter {
             }
             return WriteOutcome.Done(blocks.size, viaSetReport)
         } finally {
-            // The reader must stop before the connection it reads from goes away, and the
-            // connection closes even when stopping the reader throws.
-            try {
-                reader?.stop()
-            } finally {
-                connection.close()
-            }
+            // The connection never closes under a running read: a reader that does not stop in
+            // time closes it itself once its read returns.
+            if (reader?.stop() != false) connection.close()
         }
     }
 
@@ -129,11 +128,15 @@ object BadgeWriter {
 class ReplyReader(
     private val connection: BadgeConnection,
     private val trace: SendTrace,
+    private val stopWaitMs: Long = STOP_WAIT_MS,
     newThread: (Runnable) -> Thread = { Thread(it, "badge-replies").apply { isDaemon = true } },
 ) {
     @Volatile
     private var running = true
     private val reading = CountDownLatch(1)
+    private val lock = Any()
+    private var exited = false // guarded by lock
+    private var closeOnExit = false // guarded by lock
     private val thread = newThread(Runnable(::readUntilStopped))
 
     /** Returns once the reader is about to issue its first read, so no block goes out unread. */
@@ -144,25 +147,49 @@ class ReplyReader(
         }
     }
 
-    fun stop() {
+    /**
+     * Stops reading. Returns true when the caller may close the connection now, false when the
+     * reader is still inside a read after [stopWaitMs]: it then closes the connection itself once
+     * that read returns. An interrupt ends the wait early and stays set for the caller.
+     */
+    fun stop(): Boolean {
         running = false
-        thread.join(STOP_WAIT_MS)
+        try {
+            thread.join(stopWaitMs)
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+        synchronized(lock) {
+            // A thread that never started, or has passed its exit, no longer touches the connection.
+            if (exited || !thread.isAlive) return true
+            closeOnExit = true
+            return false
+        }
     }
 
     private fun readUntilStopped() {
-        val buffer = ByteArray(REPORT_SIZE)
-        reading.countDown()
-        while (running) {
-            val read = try {
-                connection.readFromEndpoint(buffer, READ_TIMEOUT_MS)
-            } catch (e: RuntimeException) {
-                -1
+        try {
+            val buffer = ByteArray(REPORT_SIZE)
+            reading.countDown()
+            while (running) {
+                val read = try {
+                    connection.readFromEndpoint(buffer, READ_TIMEOUT_MS)
+                } catch (e: RuntimeException) {
+                    -1
+                }
+                if (read > 0) {
+                    trace.reply(buffer.copyOf(read))
+                } else {
+                    // Usually a timeout with nothing to read; a short rest keeps a failing stack from spinning.
+                    Thread.sleep(IDLE_MS)
+                }
             }
-            if (read > 0) {
-                trace.reply(buffer.copyOf(read))
-            } else {
-                // Usually a timeout with nothing to read; a short rest keeps a failing stack from spinning.
-                Thread.sleep(IDLE_MS)
+        } catch (e: Exception) {
+            trace.note("The reply reader stopped: ${e.javaClass.simpleName}")
+        } finally {
+            synchronized(lock) {
+                exited = true
+                if (closeOnExit) connection.close()
             }
         }
     }

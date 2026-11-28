@@ -87,12 +87,14 @@ class SendTrace(val options: SendOptions, private val clock: () -> Long = { Syst
                 okRun += event
                 continue
             }
+            // A reply past the shown ones is only counted; it must not split a run of good blocks.
+            if (event is ReplyEvent && shown >= MAX_REPLY_LINES) continue
             flushRun()
             when (event) {
                 is BlockEvent -> out += "Block ${event.number} failed (${event.error ?: "returned ${event.result}"}): " +
                     "started at ${event.atMs} ms, took ${event.durationMs} ms"
                 is DetachEvent -> out += "Badge detached at ${event.atMs} ms"
-                is ReplyEvent -> if (shown < MAX_REPLY_LINES) {
+                is ReplyEvent -> {
                     out += replyLine(event)
                     shown++
                 }

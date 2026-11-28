@@ -59,6 +59,20 @@ class SendTraceTest {
     }
 
     @Test
+    fun hiddenRepliesDoNotSplitTheRunOfGoodBlocks() {
+        val trace = trace(SendOptions(readReplies = true))
+        for (i in 1..12) {
+            trace.block(number = i, result = 64, ok = true, startMs = i * 10L, durationMs = 1)
+            now = 5000L + i * 10L + 5
+            trace.reply(byteArrayOf(i.toByte()))
+        }
+        val lines = trace.lines()
+        assertEquals(1 + 10 * 2 + 1 + 1, lines.size)
+        assertEquals("Blocks 11-12 ok from 110 ms, 1 ms each", lines[21])
+        assertEquals("2 more replies", lines.last())
+    }
+
+    @Test
     fun equalDurationsAreWrittenOnce() {
         val trace = trace()
         (1..3).forEach { trace.block(number = it, result = 64, ok = true, startMs = it * 2L, durationMs = 2) }
