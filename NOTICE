@@ -1,0 +1,7 @@
+Badge Studio and led-badge tools
+Copyright 2026 nghorbani
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The badge protocol notes follow the public reverse engineering published in
+fossasia/led-name-badge-ls32 (GPL-2.0). No code from that project is included here.
