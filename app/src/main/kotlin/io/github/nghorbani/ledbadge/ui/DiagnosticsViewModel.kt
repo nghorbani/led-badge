@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import io.github.nghorbani.ledbadge.usb.BadgeUsb
 import io.github.nghorbani.ledbadge.usb.SendResult
 import io.github.nghorbani.ledbadge.usb.UsbDiagnostics
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -45,18 +46,22 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         if (_state.value.send is SendState.Sending) return
         _state.update { it.copy(send = SendState.Sending(0, 0)) }
         viewModelScope.launch {
-            val buffer = getApplication<Application>().assets.open("diag/setA.bin").use { it.readBytes() }
-            val result = usb.send(buffer) { sent, total ->
-                _state.update { it.copy(send = SendState.Sending(sent, total)) }
+            val send = try {
+                val buffer = getApplication<Application>().assets.open("diag/setA.bin").use { it.readBytes() }
+                val result = usb.send(buffer) { sent, total ->
+                    _state.update { it.copy(send = SendState.Sending(sent, total)) }
+                }
+                when (result) {
+                    is SendResult.Sent -> SendState.Sent(result.blocks, result.viaSetReport)
+                    is SendResult.Error -> SendState.Failed(result.error.text)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Anything unexpected ends as a failed send on screen, never as a crash.
+                SendState.Failed("Sending stopped: ${e.javaClass.simpleName}. Plug the badge in again and send again.")
             }
-            _state.update {
-                it.copy(
-                    send = when (result) {
-                        is SendResult.Sent -> SendState.Sent(result.blocks, result.viaSetReport)
-                        is SendResult.Error -> SendState.Failed(result.error.text)
-                    },
-                )
-            }
+            _state.update { it.copy(send = send) }
             refresh()
         }
     }

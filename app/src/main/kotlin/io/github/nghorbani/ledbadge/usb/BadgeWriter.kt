@@ -27,6 +27,7 @@ sealed interface WriteOutcome {
 /**
  * Writes the 64-byte blocks in order. Each block is the raw report data: unlike hidapi on the
  * laptop, no report-ID byte goes in front. The connection is closed in every case.
+ * [ensureActive] runs before each block and may throw to cancel the transfer.
  */
 object BadgeWriter {
     const val TIMEOUT_MS = 1000
@@ -35,16 +36,23 @@ object BadgeWriter {
         blocks: List<ByteArray>,
         connection: BadgeConnection,
         isUnplugged: () -> Boolean = { false },
+        ensureActive: () -> Unit = {},
         onProgress: (sent: Int, total: Int) -> Unit = { _, _ -> },
     ): WriteOutcome {
         try {
             val viaSetReport = !connection.hasOutEndpoint
             blocks.forEachIndexed { index, block ->
+                ensureActive()
                 if (isUnplugged()) return WriteOutcome.Unplugged
-                val written = if (viaSetReport) {
-                    connection.writeSetReport(block, TIMEOUT_MS)
-                } else {
-                    connection.writeToEndpoint(block, TIMEOUT_MS)
+                val written = try {
+                    if (viaSetReport) {
+                        connection.writeSetReport(block, TIMEOUT_MS)
+                    } else {
+                        connection.writeToEndpoint(block, TIMEOUT_MS)
+                    }
+                } catch (e: RuntimeException) {
+                    // Some USB stacks throw instead of returning a negative count; same outcome.
+                    -1
                 }
                 if (written != block.size) {
                     return if (isUnplugged()) WriteOutcome.Unplugged else WriteOutcome.Failed(index + 1, blocks.size)

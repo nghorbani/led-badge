@@ -20,6 +20,7 @@ import io.github.nghorbani.ledbadge.core.BadgeProtocol
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
@@ -29,7 +30,10 @@ sealed class SendError(val text: String) {
     data object NotFound : SendError("No badge found. Check the OTG cable and switch the badge on.")
     data object PermissionDenied : SendError("Android did not allow access to the badge.")
     data object OpenFailed : SendError("Couldn't open the badge. Unplug it, plug it in again and retry.")
-    data object ClaimFailed : SendError("Another app is using the badge. Close it and try again.")
+    data object ClaimFailed :
+        SendError("Android didn't hand over the badge. Close other apps that use USB devices, plug the badge in again and retry.")
+    data class SeveralBadges(val count: Int) :
+        SendError("$count badges are plugged in. Keep only the one to send to and try again.")
     data class WriteFailed(val block: Int, val total: Int) :
         SendError("The transfer stopped at block $block of $total. Plug the badge in again and send again.")
     data object Unplugged : SendError("The badge was unplugged during the transfer.")
@@ -57,17 +61,26 @@ class BadgeUsb(private val context: Context) {
         } catch (e: IllegalArgumentException) {
             return SendResult.Error(SendError.InvalidBuffer(e.message ?: "bad buffer"))
         }
-        val device = findBadge() ?: return SendResult.Error(SendError.NotFound)
+        // Never guess which of several badges to overwrite.
+        val badges = usb.deviceList.values.filter(::isBadge)
+        if (badges.size > 1) return SendResult.Error(SendError.SeveralBadges(badges.size))
+        val device = badges.firstOrNull() ?: return SendResult.Error(SendError.NotFound)
         if (!usb.hasPermission(device) && !requestPermission(usb, device)) {
-            return SendResult.Error(SendError.PermissionDenied)
+            // Unplugging the badge while Android asks also closes the dialog with a "no".
+            return SendResult.Error(if (isAttached(usb, device)) SendError.PermissionDenied else SendError.NotFound)
         }
-        return withContext(Dispatchers.IO) { writeTo(usb, device, blocks, onProgress) }
+        if (!isAttached(usb, device)) return SendResult.Error(SendError.NotFound)
+        // Closing the screen cancels the scope; the writer stops before the next block.
+        return withContext(Dispatchers.IO) { writeTo(usb, device, blocks, { ensureActive() }, onProgress) }
     }
+
+    private fun isAttached(usb: UsbManager, device: UsbDevice): Boolean = usb.deviceList.containsKey(device.deviceName)
 
     private fun writeTo(
         usb: UsbManager,
         device: UsbDevice,
         blocks: List<ByteArray>,
+        ensureActive: () -> Unit,
         onProgress: (Int, Int) -> Unit,
     ): SendResult {
         val unplugged = AtomicBoolean(false)
@@ -85,9 +98,13 @@ class BadgeUsb(private val context: Context) {
             val connection = when (val opened = AndroidBadgeConnection.open(usb, device)) {
                 is OpenResult.Opened -> opened.connection
                 OpenResult.OpenFailed -> return SendResult.Error(SendError.OpenFailed)
-                OpenResult.ClaimFailed -> return SendResult.Error(SendError.ClaimFailed)
+                OpenResult.ClaimFailed ->
+                    return SendResult.Error(if (unplugged.get()) SendError.Unplugged else SendError.ClaimFailed)
             }
-            return when (val outcome = BadgeWriter.write(blocks, connection, unplugged::get, onProgress)) {
+            val outcome = BadgeWriter.write(
+                blocks, connection, isUnplugged = unplugged::get, ensureActive = ensureActive, onProgress = onProgress,
+            )
+            return when (outcome) {
                 is WriteOutcome.Done -> SendResult.Sent(outcome.blocks, outcome.viaSetReport)
                 is WriteOutcome.Failed -> SendResult.Error(SendError.WriteFailed(outcome.block, outcome.total))
                 WriteOutcome.Unplugged -> SendResult.Error(SendError.Unplugged)
@@ -101,7 +118,8 @@ class BadgeUsb(private val context: Context) {
         suspendCancellableCoroutine { cont ->
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
-                    context.unregisterReceiver(this)
+                    // A cancelled wait may already have unregistered this receiver.
+                    runCatching { context.unregisterReceiver(this) }
                     if (cont.isActive) cont.resume(intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false))
                 }
             }
@@ -159,7 +177,8 @@ class AndroidBadgeConnection private constructor(
         private const val OUTPUT_REPORT_0 = 0x0200
 
         fun open(usb: UsbManager, device: UsbDevice): OpenResult {
-            if (device.interfaceCount == 0) return OpenResult.ClaimFailed
+            // A badge without interfaces has not finished connecting; there is nothing to claim.
+            if (device.interfaceCount == 0) return OpenResult.OpenFailed
             val usbInterface = (0 until device.interfaceCount).map(device::getInterface).firstOrNull { it.id == 0 }
                 ?: device.getInterface(0)
             val connection = usb.openDevice(device) ?: return OpenResult.OpenFailed
