@@ -116,7 +116,7 @@ def contact_sheet(rgb=COLORS["red"]):
     chars = sorted(glyphs)
     names = list(SPR) + list(EMOJI_ART)
     art = {**SPR, **EMOJI_ART}
-    glyph_parts = [Canvas(len(glyphs[ch][1][0])).blit(glyphs[ch][1], 0, glyphs[ch][0]) for ch in chars]
+    glyph_parts = [sprite(glyphs[ch][1], y=glyphs[ch][0]) for ch in chars]
     sprite_parts = [sprite(art[name]) for name in names]
     lines = _sheet_lines(glyph_parts, 2) + [Canvas(SHEET_W)] + _sheet_lines(sprite_parts, 4)
     img = Image.new("P", (SHEET_W * P, len(lines) * H * P), 0)
