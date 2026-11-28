@@ -52,7 +52,11 @@ sealed interface WriteOutcome {
  * Writes the 64-byte blocks in order. Each block is the raw report data: unlike hidapi on the
  * laptop, no report-ID byte goes in front. The connection is closed in every case.
  * [ensureActive] runs before each block and may throw to cancel the transfer. Every block goes
- * into [trace] with its timing; [SendTrace.options] decide the pause and whether replies are read.
+ * into [trace] with its timing.
+ *
+ * A read stays pending on the IN endpoint during the transfer, as the laptop's HID driver keeps
+ * one. Claiming the interface on Android detaches that driver; with nobody reading its replies
+ * the badge restarted at block 3 of 109 (Galaxy S25, Android 17), with the read it took all 109.
  */
 object BadgeWriter {
     const val TIMEOUT_MS = 1000
@@ -60,30 +64,25 @@ object BadgeWriter {
     fun write(
         blocks: List<ByteArray>,
         connection: BadgeConnection,
-        trace: SendTrace = SendTrace(SendOptions()),
+        trace: SendTrace = SendTrace(),
         isUnplugged: () -> Boolean = { false },
         ensureActive: () -> Unit = {},
-        sleep: (Long) -> Unit = Thread::sleep,
         onProgress: (sent: Int, total: Int) -> Unit = { _, _ -> },
     ): WriteOutcome {
-        val options = trace.options
         var reader: ReplyReader? = null
         try {
-            if (options.readReplies) {
-                if (!connection.hasInEndpoint) {
-                    trace.note("The badge has no IN endpoint, so no replies were read")
+            if (!connection.hasInEndpoint) {
+                trace.note("The badge has no IN endpoint, so no replies were read")
+            } else {
+                val starting = ReplyReader(connection, trace)
+                if (starting.start()) {
+                    reader = starting
                 } else {
-                    val starting = ReplyReader(connection, trace)
-                    if (starting.start()) {
-                        reader = starting
-                    } else {
-                        trace.note("Couldn't queue a read on the badge's IN endpoint, so no replies were read")
-                    }
+                    trace.note("Couldn't queue a read on the badge's IN endpoint, so no replies were read")
                 }
             }
             val viaSetReport = !connection.hasOutEndpoint
             blocks.forEachIndexed { index, block ->
-                if (options.pauseMs > 0) sleep(options.pauseMs)
                 ensureActive()
                 if (isUnplugged()) return WriteOutcome.Unplugged
                 val startMs = trace.now()

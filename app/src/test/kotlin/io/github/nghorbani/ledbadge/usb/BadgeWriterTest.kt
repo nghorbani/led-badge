@@ -175,27 +175,9 @@ class BadgeWriterTest {
     }
 
     @Test
-    fun noPauseUnlessAsked() {
-        val sleeps = mutableListOf<Long>()
-        BadgeWriter.write(blocks, FakeConnection(hasOutEndpoint = true), sleep = { sleeps += it })
-        assertTrue(sleeps.isEmpty())
-    }
-
-    @Test
-    fun pausesBeforeEveryBlockWhenAsked() {
-        val sleeps = mutableListOf<Long>()
-        val writes = mutableListOf<String>()
-        val conn = FakeConnection(hasOutEndpoint = true, onWrite = { writes += "write $it" })
-        val trace = SendTrace(SendOptions(pauseMs = 100))
-        BadgeWriter.write(blocks, conn, trace = trace, sleep = { sleeps += it; writes += "pause" })
-        assertEquals(List(5) { 100L }, sleeps)
-        assertEquals((1..5).flatMap { listOf("pause", "write $it") }, writes)
-    }
-
-    @Test
     fun recordsEachBlockWithItsTiming() {
         var now = 0L
-        val trace = SendTrace(SendOptions()) { now }
+        val trace = SendTrace { now }
         // Each write takes 2 ms on the fake clock; block 4 comes back short.
         val conn = FakeConnection(hasOutEndpoint = true, failAt = 4, onWrite = { now += 2 })
         BadgeWriter.write(blocks, conn, trace = trace)
@@ -212,18 +194,11 @@ class BadgeWriterTest {
 
     @Test
     fun anExceptionIsRecordedByName() {
-        val trace = SendTrace(SendOptions())
+        val trace = SendTrace()
         BadgeWriter.write(blocks, FakeConnection(hasOutEndpoint = true, throwAt = 2), trace = trace)
         val failed = trace.events().filterIsInstance<BlockEvent>().last()
         assertEquals(2, failed.number)
         assertEquals("IllegalStateException", failed.error)
-    }
-
-    @Test
-    fun doesNotReadRepliesWhenTurnedOff() {
-        val conn = FakeConnection(hasOutEndpoint = true, hasInEndpoint = true, replies = listOf(byteArrayOf(1)))
-        BadgeWriter.write(blocks, conn, trace = SendTrace(SendOptions(readReplies = false)))
-        assertEquals(0, conn.queued)
     }
 
     @Test
@@ -255,7 +230,7 @@ class BadgeWriterTest {
             isDaemon = true
             start()
         }
-        val trace = SendTrace(SendOptions())
+        val trace = SendTrace()
         val outcome = BadgeWriter.write(blocks, conn, trace = trace)
         probe.join(2000)
         assertEquals(WriteOutcome.Done(blocks = 5, viaSetReport = false), outcome)
@@ -278,7 +253,7 @@ class BadgeWriterTest {
     @Test
     fun saysSoWhenThereIsNoInEndpointToRead() {
         val conn = FakeConnection(hasOutEndpoint = true, hasInEndpoint = false)
-        val trace = SendTrace(SendOptions(readReplies = true)) { 0L }
+        val trace = SendTrace { 0L }
         BadgeWriter.write(blocks, conn, trace = trace)
         assertEquals(0, conn.queued)
         assertTrue(trace.events().contains(NoteEvent(atMs = 0, text = "The badge has no IN endpoint, so no replies were read")))
@@ -287,7 +262,7 @@ class BadgeWriterTest {
     @Test
     fun notesWhenTheFirstReadCannotBeQueued() {
         val conn = FakeConnection(hasOutEndpoint = true, hasInEndpoint = true, failQueue = true)
-        val trace = SendTrace(SendOptions()) { 0L }
+        val trace = SendTrace { 0L }
         val outcome = BadgeWriter.write(blocks, conn, trace = trace)
         assertEquals(WriteOutcome.Done(blocks = 5, viaSetReport = false), outcome)
         assertTrue(
@@ -301,7 +276,7 @@ class BadgeWriterTest {
     @Test
     fun aFailedReadIsNotedOnceAndQueuedAgain() {
         val conn = FakeConnection(hasOutEndpoint = true, hasInEndpoint = true, failedReads = 3)
-        val trace = SendTrace(SendOptions())
+        val trace = SendTrace()
         val reader = ReplyReader(conn, trace)
         assertTrue(reader.start())
         assertTrue(waitUntil { conn.queued >= 4 })
@@ -313,7 +288,7 @@ class BadgeWriterTest {
     @Test
     fun aReplyThatArrivesJustBeforeTheStopStillReachesTheLog() {
         val conn = FakeConnection(hasOutEndpoint = true, hasInEndpoint = true, replies = listOf(byteArrayOf(0x42)))
-        val trace = SendTrace(SendOptions())
+        val trace = SendTrace()
         // A slow scheduler: the reader thread only runs after stop() has already been called.
         val reader = ReplyReader(conn, trace) { body ->
             Thread {
@@ -354,7 +329,7 @@ class BadgeWriterTest {
                 release.await(5, TimeUnit.SECONDS)
             },
         )
-        val reader = ReplyReader(conn, SendTrace(SendOptions()), stopWaitMs = 50)
+        val reader = ReplyReader(conn, SendTrace(), stopWaitMs = 50)
         assertTrue(reader.start())
         assertTrue(inWait.await(2, TimeUnit.SECONDS))
         // The wait does not return within the stop wait: the caller must not close under it.
@@ -387,7 +362,7 @@ class BadgeWriterTest {
 
     @Test
     fun anExceptionFromSetReportFailsThatBlockAndIsRecordedByName() {
-        val trace = SendTrace(SendOptions())
+        val trace = SendTrace()
         val outcome = BadgeWriter.write(blocks, FakeConnection(hasOutEndpoint = false, throwAt = 2), trace = trace)
         assertEquals(WriteOutcome.Failed(block = 2, total = 5), outcome)
         assertEquals("IllegalStateException", trace.events().filterIsInstance<BlockEvent>().last().error)
@@ -396,7 +371,7 @@ class BadgeWriterTest {
     @Test
     fun notesWhenTheBadgeStaysAttachedAfterAFailure() {
         var now = 0L
-        val trace = SendTrace(SendOptions()) { now }
+        val trace = SendTrace { now }
         var polls = 0
         BadgeWriter.awaitDetach(isUnplugged = { false }, trace = trace, sleep = { now += it; polls++ })
         assertEquals(75, polls)
@@ -406,7 +381,7 @@ class BadgeWriterTest {
     @Test
     fun stopsWaitingOnceTheBadgeDetaches() {
         var now = 0L
-        val trace = SendTrace(SendOptions()) { now }
+        val trace = SendTrace { now }
         var polls = 0
         BadgeWriter.awaitDetach(isUnplugged = { polls >= 3 }, trace = trace, sleep = { now += it; polls++ })
         assertEquals(3, polls)
@@ -420,7 +395,7 @@ class BadgeWriterTest {
         val thrown = runCatching {
             BadgeWriter.awaitDetach(
                 isUnplugged = { false },
-                trace = SendTrace(SendOptions()),
+                trace = SendTrace(),
                 ensureActive = { if (++checks == 2) throw CancellationException("screen closed") },
                 sleep = { polls++ },
             )

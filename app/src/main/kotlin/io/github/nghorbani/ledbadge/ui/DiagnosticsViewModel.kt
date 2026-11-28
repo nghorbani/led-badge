@@ -4,7 +4,6 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.nghorbani.ledbadge.usb.BadgeUsb
-import io.github.nghorbani.ledbadge.usb.SendOptions
 import io.github.nghorbani.ledbadge.usb.SendResult
 import io.github.nghorbani.ledbadge.usb.SendTrace
 import io.github.nghorbani.ledbadge.usb.UsbDiagnostics
@@ -25,12 +24,11 @@ sealed interface SendState {
 data class DiagnosticsUiState(
     val report: String = "",
     val send: SendState = SendState.Idle,
-    val options: SendOptions = SendOptions(),
     /** The last send's timeline, one line per step; empty before the first send. */
     val log: List<String> = emptyList(),
 )
 
-/** State of the first device test: the USB report, the send switches and one "send set A" action. */
+/** State of the first device test: the USB report and one "send set A" action. */
 class DiagnosticsViewModel(application: Application) : AndroidViewModel(application) {
     private val usb = BadgeUsb(application)
     private val versionName = application.packageManager
@@ -46,18 +44,10 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         _state.update { it.copy(report = UsbDiagnostics.describe(usb, versionName)) }
     }
 
-    fun setPause(on: Boolean) {
-        _state.update { it.copy(options = it.options.copy(pauseMs = if (on) PAUSE_MS else 0)) }
-    }
-
-    fun setReadReplies(on: Boolean) {
-        _state.update { it.copy(options = it.options.copy(readReplies = on)) }
-    }
-
     /** Runs in the ViewModel's scope, so turning the phone does not cancel a transfer. */
     fun sendTestSet() {
         if (_state.value.send is SendState.Sending) return
-        val trace = SendTrace(_state.value.options)
+        val trace = SendTrace()
         _state.update { it.copy(send = SendState.Sending(0, 0), log = emptyList()) }
         viewModelScope.launch {
             val send = try {
@@ -78,10 +68,5 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             _state.update { it.copy(send = send, log = trace.lines()) }
             refresh()
         }
-    }
-
-    private companion object {
-        /** The pause the reference Linux driver makes before each block. */
-        const val PAUSE_MS = 100L
     }
 }

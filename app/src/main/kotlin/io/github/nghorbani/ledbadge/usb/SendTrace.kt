@@ -1,17 +1,5 @@
 package io.github.nghorbani.ledbadge.usb
 
-/** How a send talks to the badge; the USB test screen switches these to find out what it needs. */
-data class SendOptions(
-    /** Wait this long before each block; 0 sends the blocks back to back. */
-    val pauseMs: Long = 0,
-    /**
-     * Keep a read pending on the IN endpoint during the transfer, as the laptop's HID driver does.
-     * Claiming the interface on Android detaches that driver; with nobody reading its replies the
-     * badge restarted at block 3 of 109 (Galaxy S25, Android 17), with this read it took all 109.
-     */
-    val readReplies: Boolean = true,
-)
-
 sealed interface TraceEvent {
     /** Milliseconds since the send started. */
     val atMs: Long
@@ -37,7 +25,7 @@ data class NoteEvent(override val atMs: Long, val text: String) : TraceEvent
  * The timeline of one send, shown on the USB test screen so a screenshot tells where a transfer
  * broke. Detach broadcasts and replies arrive on other threads, so recording is synchronized.
  */
-class SendTrace(val options: SendOptions, private val clock: () -> Long = { System.nanoTime() / 1_000_000 }) {
+class SendTrace(private val clock: () -> Long = { System.nanoTime() / 1_000_000 }) {
     private val start = clock()
     private val events = mutableListOf<TraceEvent>()
     private var replies = 0
@@ -73,8 +61,7 @@ class SendTrace(val options: SendOptions, private val clock: () -> Long = { Syst
 
     /** Short lines for the screen: runs of good blocks collapse into one line. */
     fun lines(): List<String> {
-        val pause = if (options.pauseMs == 0L) "none" else "${options.pauseMs} ms"
-        val out = mutableListOf("Pause before each block: $pause. Read replies: ${if (options.readReplies) "on" else "off"}.")
+        val out = mutableListOf<String>()
         val okRun = mutableListOf<BlockEvent>()
         val totalReplies = replyCount()
         var shown = 0

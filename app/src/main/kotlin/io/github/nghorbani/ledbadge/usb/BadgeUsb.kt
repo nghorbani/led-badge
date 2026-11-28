@@ -59,7 +59,7 @@ class BadgeUsb(private val context: Context) {
     /** [trace] records every block, the detach time and any replies, for the USB test screen. */
     suspend fun send(
         buffer: ByteArray,
-        trace: SendTrace = SendTrace(SendOptions()),
+        trace: SendTrace = SendTrace(),
         onProgress: (sent: Int, total: Int) -> Unit,
     ): SendResult {
         val usb = manager
