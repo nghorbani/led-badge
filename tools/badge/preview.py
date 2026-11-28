@@ -54,12 +54,20 @@ def _save(frames, durations, path):
                    optimize=False, disposal=1)
 
 
+def scroll_timing(speed):
+    """(columns per GIF frame, ms per frame) for a scroll speed. A GIF frame lasts at least
+    20 ms, so faster speeds move several columns per frame to keep their rate."""
+    rate = SCROLL_PXS[speed - 1]
+    step = max(1, round(rate * 20 / 1000))
+    return step, max(20, round(1000 * step / rate, -1))
+
+
 def scroll_gif(strip, speed, path, rgb):
     padded = hstack([Canvas(DISPLAY_W), strip, Canvas(DISPLAY_W)])
     big = strip_image(padded, rgb)
-    ms = max(20, round(1000 / SCROLL_PXS[speed - 1], -1))
+    step, ms = scroll_timing(speed)
     frames = [big.crop((x * P, 0, (x + DISPLAY_W) * P, H * P))
-              for x in range(padded.w - DISPLAY_W + 1)]
+              for x in range(0, padded.w - DISPLAY_W + 1, step)]
     _save(frames, [ms] * len(frames), path)
 
 
@@ -129,4 +137,6 @@ def contact_sheet(rgb=COLORS["red"]):
 if __name__ == "__main__":
     import sys
 
+    if len(sys.argv) != 2:
+        sys.exit("usage: python -m badge.preview OUT.png  (writes the contact sheet)")
     contact_sheet()[0].save(sys.argv[1])

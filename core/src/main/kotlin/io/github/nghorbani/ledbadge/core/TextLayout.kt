@@ -1,6 +1,7 @@
 package io.github.nghorbani.ledbadge.core
 
 import java.text.Normalizer
+import java.util.concurrent.ConcurrentHashMap
 import java.util.regex.Pattern
 
 /**
@@ -44,18 +45,19 @@ class LaidText(val text: String, val items: List<LaidItem>, val width: Int, val 
  * font glyph, or a phone-font fallback. Items sit [BadgeAssets.spacing] pixels apart.
  */
 class TextLayout(private val assets: BadgeAssets, private val rasterizer: GlyphRasterizer) {
-    private val fallbacks = HashMap<String, Bitmap1>()
+    // Shared by every caller; the app lays out text on more than one thread.
+    private val fallbacks = ConcurrentHashMap<String, Bitmap1>()
 
     fun layout(raw: String): LaidText {
         val text = normalise(raw)
         val items = ArrayList<LaidItem>()
         val unknown = ArrayList<UnknownShortcode>()
         val clusters = Clusters.split(text)
+        val shortcode = SHORTCODE.matcher(text)
         var k = 0
         while (k < clusters.size) {
             val cluster = clusters[k]
-            val shortcode = if (cluster.text == ":") SHORTCODE.matcher(text).region(cluster.start, text.length) else null
-            if (shortcode != null && shortcode.lookingAt()) {
+            if (cluster.text == ":" && shortcode.region(cluster.start, text.length).lookingAt()) {
                 val name = shortcode.group(1)
                 val sprite = assets.sprites[name]
                 if (sprite != null) {
@@ -153,7 +155,7 @@ object Clusters {
 
     /** True for clusters the phone draws as emoji: pictographs, flags, keycaps and joined sequences. */
     fun isEmoji(cluster: String): Boolean = cluster.codePoints().anyMatch { cp ->
-        cp >= 0x1F000 || cp in 0x2190..0x21FF || cp in 0x2300..0x23FF || cp in 0x2600..0x27BF ||
+        cp in 0x1F000..0x1FAFF || cp in 0x2190..0x21FF || cp in 0x2300..0x23FF || cp in 0x2600..0x27BF ||
             cp in 0x2B00..0x2BFF || cp == 0xFE0F || cp == ZWJ || cp == 0x20E3
     }
 

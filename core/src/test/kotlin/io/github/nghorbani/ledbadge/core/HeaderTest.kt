@@ -60,5 +60,15 @@ class HeaderTest {
         }
     }
 
+    @Test
+    fun aClockOutsideTheYearByteIsClamped() {
+        val eight = List(8) { 1 }
+        val off = List(8) { false }
+        val early = Header.build(eight, List(8) { 0 }, eight, off, off, 100, LocalDateTime.of(1970, 1, 1, 0, 0, 0))
+        val late = Header.build(eight, List(8) { 0 }, eight, off, off, 100, LocalDateTime.of(2300, 1, 1, 0, 0, 0))
+        assertEquals(0, early[38].toInt() and 0xFF)
+        assertEquals(255, late[38].toInt() and 0xFF)
+    }
+
     private fun ByteArray.toHex() = joinToString("") { "%02x".format(it.toInt() and 0xFF) }
 }

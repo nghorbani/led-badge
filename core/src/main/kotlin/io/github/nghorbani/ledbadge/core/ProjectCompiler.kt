@@ -30,8 +30,6 @@ object Encoder {
  * the date (38..43); every other byte is zero.
  */
 object Header {
-    private val BRIGHTNESS = mapOf(100 to 0x00, 75 to 0x10, 50 to 0x20, 25 to 0x40)
-
     fun build(
         lengths: List<Int>,
         modes: List<Int>,
@@ -45,7 +43,9 @@ object Header {
         for ((name, values) in listOf("lengths" to lengths, "modes" to modes, "speeds" to speeds, "blink" to blink, "border" to border)) {
             require(values.size == banks) { "$name needs $banks banks, got ${values.size}" }
         }
-        val level = requireNotNull(BRIGHTNESS[brightness]) { "brightness must be one of ${BRIGHTNESS.keys.sorted()} %, got $brightness" }
+        val level = requireNotNull(BadgeLimits.BRIGHTNESS_BYTE[brightness]) {
+            "brightness must be one of ${BadgeLimits.BRIGHTNESS} %, got $brightness"
+        }
         val head = ByteArray(BadgeLimits.HEADER_BYTES)
         BadgeProtocol.MAGIC.copyInto(head)
         head[5] = level.toByte()
@@ -63,7 +63,9 @@ object Header {
         }
         head[6] = blinkBits.toByte()
         head[7] = borderBits.toByte()
-        val date = intArrayOf(now.year - 2000, now.monthValue, now.dayOfMonth, now.hour, now.minute, now.second)
+        // The badge keeps the year in one byte; a phone with a wrong clock still sends.
+        val year = (now.year - 2000).coerceIn(0, 255)
+        val date = intArrayOf(year, now.monthValue, now.dayOfMonth, now.hour, now.minute, now.second)
         date.forEachIndexed { i, v -> head[38 + i] = v.toByte() }
         return head
     }
@@ -105,16 +107,24 @@ sealed interface Compiled {
 /** Renders, measures and encodes a whole project into the buffer the badge takes. */
 class ProjectCompiler(private val renderer: BankRenderer) {
 
+    /** The memory budget alone, for a live meter: measures every bank without drawing it. */
     fun budget(project: Project): Budget = Budget(
         byteColumns = project.banks.map { Encoder.byteColumns(renderer.measure(it)) },
-        frames = project.banks.map { if (it.mode == BankMode.ANIMATION) it.frames.size else 0 },
+        frames = frameCounts(project),
     )
+
+    private fun frameCounts(project: Project) = project.banks.map { if (it.mode == BankMode.ANIMATION) it.frames.size else 0 }
 
     fun compile(project: Project, now: LocalDateTime): Compiled {
         require(project.banks.size == BadgeLimits.BANKS) { "a project has ${BadgeLimits.BANKS} banks, got ${project.banks.size}" }
-        val budget = budget(project)
+        // One layout per bank: a drawn bank gives its width; only a bank too wide to draw is measured.
+        val bitmaps = project.banks.map { renderer.render(it) }
+        val budget = Budget(
+            byteColumns = project.banks.mapIndexed { i, bank -> Encoder.byteColumns(bitmaps[i]?.width ?: renderer.measure(bank)) },
+            frames = frameCounts(project),
+        )
         if (!budget.fits) return Compiled.TooLarge(budget)
-        val data = project.banks.map { Encoder.encode(checkNotNull(renderer.render(it))) }
+        val data = bitmaps.map { Encoder.encode(checkNotNull(it)) }
         val head = Header.build(
             lengths = budget.byteColumns,
             modes = project.banks.map { it.mode },

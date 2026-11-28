@@ -92,6 +92,14 @@ class TextLayoutTest {
     }
 
     @Test
+    fun ideographsAboveTheBasicPlaneAreLettersNotEmoji() {
+        val ideograph = "𠮷" // U+20BB7
+        val melting = "🫠" // U+1FAE0, an emoji without a badge drawing
+        assertEquals(listOf("f:$ideograph", "f:$melting"), kinds(ideograph + melting))
+        assertEquals(listOf(ideograph to false, melting to true), fake.calls)
+    }
+
+    @Test
     fun keycapsStayWhole() {
         val one = "1\uFE0F\u20E3"
         assertEquals(listOf("f:$one"), kinds(one))

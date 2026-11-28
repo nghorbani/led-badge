@@ -4,6 +4,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDateTime
@@ -49,6 +50,36 @@ class CompilerTest {
         val bank = anim(3).copy(messages = listOf("IGNORED"))
         assertEquals(144, renderer.render(bank)!!.width)
         assertEquals(0, renderer.render(Bank(mode = BankMode.ANIMATION, messages = listOf("X")))!!.width)
+    }
+
+    @Test
+    fun everyFrameTakesFortyEightColumnsWhateverItsRows() {
+        // 44-column rows (a frame from a bad file) are padded; 50-column rows are cut
+        val narrow = Frame(List(11) { y -> if (y == 5) "#" + ".".repeat(43) else ".".repeat(44) })
+        val wide = Frame(List(11) { ".".repeat(50) })
+        val bitmap = renderer.render(Bank(mode = BankMode.ANIMATION, frames = listOf(narrow, narrow, wide)))!!
+        assertEquals(144, bitmap.width)
+        assertTrue(bitmap[0, 5] && bitmap[48, 5])
+        assertEquals(144, renderer.measure(Bank(mode = BankMode.ANIMATION, frames = listOf(narrow, narrow, wide))))
+    }
+
+    @Test
+    fun anUnknownModeIsRefusedNotDrawnAsStill() {
+        val bank = text(99, "HI")
+        assertThrows(IllegalArgumentException::class.java) { renderer.measure(bank) }
+        assertThrows(IllegalArgumentException::class.java) { renderer.render(bank) }
+    }
+
+    @Test
+    fun aProjectNeedsExactlyEightBanks() {
+        assertThrows(IllegalArgumentException::class.java) {
+            compiler.compile(Project(name = "t", banks = listOf(Bank())), now)
+        }
+    }
+
+    @Test
+    fun aBitmapCannotHaveANegativeWidth() {
+        assertThrows(IllegalArgumentException::class.java) { Bitmap1(-1) }
     }
 
     @Test

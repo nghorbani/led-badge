@@ -78,6 +78,9 @@ object BadgeLimits {
     /** 8 px per byte-column; (8192 - 64) / 11 rows = 738 byte-columns for all banks together. */
     const val MAX_BYTE_COLUMNS = (BadgeProtocol.MAX_BYTES - HEADER_BYTES) / ROWS
     const val MAX_FRAMES = MAX_BYTE_COLUMNS / (FRAME_WIDTH / 8)
-    val BRIGHTNESS = listOf(25, 50, 75, 100)
+
+    /** Brightness in percent and the header byte that selects it. */
+    val BRIGHTNESS_BYTE = mapOf(25 to 0x40, 50 to 0x20, 75 to 0x10, 100 to 0x00)
+    val BRIGHTNESS = BRIGHTNESS_BYTE.keys.toList()
     val SPEEDS = 1..8
 }
