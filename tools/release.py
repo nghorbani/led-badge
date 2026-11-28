@@ -264,7 +264,7 @@ def main():
     tag = f"v{version}"
     version_code(version)
     head = run("git", "rev-parse", "HEAD").strip()
-    plan = tag_plan(tag, *tag_state(tag), head, released=release_tag(tag) is not None)
+    tag_plan(tag, *tag_state(tag), head, released=release_tag(tag) is not None)  # refuse before the build
     latest = release_tag()
     if not is_newer(version, latest):
         raise SystemExit(f"{version} is not newer than the latest release {latest}")
