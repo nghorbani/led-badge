@@ -15,7 +15,9 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -102,6 +104,7 @@ class StudioScreenTest {
             session = object : StudioSession {
                 override var projectId: String? = null
                 override var bank: Int = 0
+                override var tipDismissed = false
             },
         )
         runBlocking { model.open() }
@@ -206,7 +209,8 @@ class StudioScreenTest {
         val model = start(FakeBadge(SendResult.Sent(110, viaSetReport = false)))
         rule.onNode(hasSetTextAction() and hasText("Message 1")).performTextReplacement("HELLO PARTY")
         waitFor { model.state.value.project!!.banks[0].messages[0] == "HELLO PARTY" }
-        rule.onNode(hasContentDescription("Badge preview, bank 1: HELLO PARTY")).assertExists()
+        // A scrolling bank reads every message it shows, the typed one first.
+        rule.onNode(hasContentDescription("Badge preview, bank 1, Scroll left: HELLO PARTY, ", substring = true)).assertExists()
     }
 
     @Test
@@ -244,6 +248,66 @@ class StudioScreenTest {
         val after = model.state.value.project!!.banks[0].messages
         assertEquals(before[1] + mug.emoji, after[0]) // message 1 now, the bar's target with no field focused
         assertEquals(before.drop(2), after.drop(1)) // the message that took the focused field's place is untouched
+    }
+
+    @Test
+    fun theFirstStartTipGoesWhenClosed() {
+        val model = start(FakeBadge(SendResult.Sent(110, viaSetReport = false)))
+        val tip = "Plug the badge in with a USB-C OTG cable"
+        rule.onNodeWithText(tip, substring = true).assertIsDisplayed()
+        tap("Got it")
+        rule.onNodeWithText(tip, substring = true).assertDoesNotExist()
+        assertEquals(false, model.state.value.tip)
+    }
+
+    @Test
+    fun aPhoneFontCharacterIsNamedAndCanBeSwappedForABadgeEmoji() {
+        val mug = EmojiChoice("mug", "🍺", Bitmap1(3))
+        val model = start(FakeBadge(SendResult.Sent(110, viaSetReport = false)), choices = listOf(mug))
+        rule.runOnIdle { model.setMessage(0, "HI 語") }
+        waitFor { model.state.value.hints.firstOrNull()?.fallbacks?.isNotEmpty() == true }
+        rule.onNodeWithText("The phone font draws 語; it may look rough.").assertExists()
+        rule.onNode(hasText("Pick a badge emoji instead") and hasClickAction()).performScrollTo().performClick()
+        rule.mainClock.advanceTimeBy(1_000) // the keyboard opens and the bars settle above it
+        rule.waitForIdle()
+        rule.onNode(hasContentDescription("Badge emoji mug")).performClick()
+        waitFor { model.state.value.project!!.banks[0].messages[0] == "HI 🍺" }
+        waitFor { model.state.value.hints.firstOrNull()?.fallbacks?.isEmpty() == true }
+        rule.onNodeWithText("The phone font draws", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun anUnknownShortcodeIsNamed() {
+        val model = start(FakeBadge(SendResult.Sent(110, viaSetReport = false)))
+        rule.runOnIdle { model.setMessage(0, "HI :nosuch:") }
+        waitFor { model.state.value.hints.firstOrNull()?.unknown?.isNotEmpty() == true }
+        rule.onNodeWithText("No sprite called :nosuch:").assertExists()
+    }
+
+    @Test
+    fun anEmptyBankOffersItsFirstField() {
+        val model = start(FakeBadge(SendResult.Sent(110, viaSetReport = false)))
+        rule.runOnIdle {
+            model.clearBank(2)
+            model.selectBank(2)
+        }
+        waitFor { model.state.value.bank == 2 }
+        rule.onNodeWithText("Bank 3 is empty").assertExists()
+        rule.onNode(hasContentDescription("Remove message 1")).assertDoesNotExist()
+        rule.onNodeWithText("Add message").assertDoesNotExist()
+        rule.onNode(hasSetTextAction() and hasText("Message 1")).performTextInput("YO")
+        waitFor { model.state.value.project!!.banks[2].messages == listOf("YO") }
+        rule.onNode(hasContentDescription("Remove message 1")).assertExists()
+    }
+
+    @Test
+    fun thePreviewSaysWhatItShowsAndPauses() {
+        start(FakeBadge(SendResult.Sent(110, viaSetReport = false)))
+        rule.onNode(hasContentDescription("Badge preview, bank 1, Scroll left: ", substring = true)).assertExists()
+        tapLabel("Pause preview")
+        rule.onNode(hasContentDescription("Play preview")).assertExists()
+        tapLabel("Play preview")
+        rule.onNode(hasContentDescription("Pause preview")).assertExists()
     }
 
     @Test

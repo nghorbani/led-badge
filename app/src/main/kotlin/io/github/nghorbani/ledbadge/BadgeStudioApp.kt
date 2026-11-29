@@ -50,7 +50,7 @@ class AppGraph(app: Application) {
     val session: StudioSession = PrefsStudioSession(prefs)
 }
 
-/** The project and bank the Studio reopens on, kept across starts. */
+/** The project and bank the Studio reopens on and the closed tip, kept across starts. */
 private class PrefsStudioSession(private val prefs: SharedPreferences) : StudioSession {
     override var projectId: String?
         get() = prefs.getString(PROJECT, null)
@@ -60,8 +60,13 @@ private class PrefsStudioSession(private val prefs: SharedPreferences) : StudioS
         get() = prefs.getInt(BANK, 0)
         set(value) = prefs.edit { putInt(BANK, value) }
 
+    override var tipDismissed: Boolean
+        get() = prefs.getBoolean(TIP, false)
+        set(value) = prefs.edit { putBoolean(TIP, value) }
+
     private companion object {
         const val PROJECT = "studio.project"
         const val BANK = "studio.bank"
+        const val TIP = "studio.tipDismissed"
     }
 }

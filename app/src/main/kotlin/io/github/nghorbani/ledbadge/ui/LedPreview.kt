@@ -1,24 +1,38 @@
 package io.github.nghorbani.ledbadge.ui
 
+import android.provider.Settings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import io.github.nghorbani.ledbadge.R
 import io.github.nghorbani.ledbadge.core.BadgeLimits
 import io.github.nghorbani.ledbadge.core.Bitmap1
 import io.github.nghorbani.ledbadge.core.DeviceFacts
@@ -54,41 +68,82 @@ fun visibleStart(strip: Bitmap1, motion: PreviewMotion, elapsedMs: Long): Int {
 
 /**
  * The large LED preview of one bank on a dark panel, whatever the app's theme. The strip is kept
- * at one pixel per light, and only the 44 visible columns are drawn each frame.
+ * at one pixel per light, and only the 44 visible columns are drawn each frame. A moving bank has
+ * a pause button; with "Remove animations" on, it starts paused on its first frame.
  */
 @Composable
 fun LedPreview(strip: Bitmap1?, motion: PreviewMotion, description: String, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val calm = remember { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
+    var playing by rememberSaveable { mutableStateOf(!calm) }
+    val moving = strip != null && motion != PreviewMotion.Still
     var elapsed by remember(strip, motion) { mutableLongStateOf(0L) }
-    if (strip != null && motion != PreviewMotion.Still) {
+    if (moving && playing) {
         LaunchedEffect(strip, motion) {
-            val start = withFrameNanos { it }
+            // A pause keeps the time shown, so Play goes on from there.
+            val start = withFrameNanos { it } - elapsed * 1_000_000
             while (true) withFrameNanos { elapsed = (it - start) / 1_000_000 }
         }
     }
-    Canvas(
-        modifier
-            .fillMaxWidth()
-            .aspectRatio(VISIBLE_COLUMNS / 11f * 0.9f)
-            .background(PANEL, RoundedCornerShape(16.dp))
-            .padding(12.dp)
-            .semantics { contentDescription = description },
-    ) {
-        val pitch = minOf(size.width / VISIBLE_COLUMNS, size.height / Bitmap1.HEIGHT)
-        val radius = pitch * 0.38f
-        val left = (size.width - pitch * VISIBLE_COLUMNS) / 2
-        val top = (size.height - pitch * Bitmap1.HEIGHT) / 2
-        val first = strip?.let { visibleStart(it, motion, elapsed) } ?: 0
-        for (y in 0 until Bitmap1.HEIGHT) {
-            for (c in 0 until VISIBLE_COLUMNS) {
-                val x = first + c
-                val lit = strip != null && x in 0 until strip.width && strip[x, y]
-                drawCircle(if (lit) LED_ON else LED_OFF, radius, Offset(left + pitch * (c + 0.5f), top + pitch * (y + 0.5f)))
+    Box(modifier.fillMaxWidth()) {
+        Canvas(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(VISIBLE_COLUMNS / 11f * 0.9f)
+                .background(PANEL, RoundedCornerShape(16.dp))
+                .padding(12.dp)
+                .semantics { contentDescription = description },
+        ) {
+            val pitch = minOf(size.width / VISIBLE_COLUMNS, size.height / Bitmap1.HEIGHT)
+            val radius = pitch * 0.38f
+            val left = (size.width - pitch * VISIBLE_COLUMNS) / 2
+            val top = (size.height - pitch * Bitmap1.HEIGHT) / 2
+            val first = strip?.let { visibleStart(it, motion, elapsed) } ?: 0
+            for (y in 0 until Bitmap1.HEIGHT) {
+                for (c in 0 until VISIBLE_COLUMNS) {
+                    val x = first + c
+                    val lit = strip != null && x in 0 until strip.width && strip[x, y]
+                    drawCircle(if (lit) LED_ON else LED_OFF, radius, Offset(left + pitch * (c + 0.5f), top + pitch * (y + 0.5f)))
+                }
             }
+        }
+        if (moving) {
+            val label = stringResource(if (playing) R.string.preview_pause else R.string.preview_play)
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(48.dp)
+                    .clickable(role = Role.Button) { playing = !playing }
+                    .semantics { contentDescription = label },
+                contentAlignment = Alignment.Center,
+            ) { PlayPause(playing) }
         }
     }
 }
 
-private val PANEL = Color(0xFF111111)
+/** Two bars while it plays (tap to pause), a triangle while paused (tap to play). */
+@Composable
+private fun PlayPause(playing: Boolean) {
+    Canvas(Modifier.size(28.dp).background(PANEL.copy(alpha = 0.85f), CircleShape)) {
+        val mark = Color.White.copy(alpha = 0.8f)
+        val s = size.minDimension
+        if (playing) {
+            drawRect(mark, Offset(s * 0.34f, s * 0.3f), Size(s * 0.11f, s * 0.4f))
+            drawRect(mark, Offset(s * 0.55f, s * 0.3f), Size(s * 0.11f, s * 0.4f))
+        } else {
+            val triangle = Path().apply {
+                moveTo(s * 0.38f, s * 0.28f)
+                lineTo(s * 0.72f, s * 0.5f)
+                lineTo(s * 0.38f, s * 0.72f)
+                close()
+            }
+            drawPath(triangle, mark)
+        }
+    }
+}
+
+/** The lights' panel: near black in both themes. */
+internal val PANEL = Color(0xFF111111)
 /** A lit LED, as `preview.py` draws it; the emoji bar's drawings use it too. */
 internal val LED_ON = Color(255, 45, 25)
-private val LED_OFF = Color(255 / 7, 45 / 7, 25 / 7)
+internal val LED_OFF = Color(255 / 7, 45 / 7, 25 / 7)

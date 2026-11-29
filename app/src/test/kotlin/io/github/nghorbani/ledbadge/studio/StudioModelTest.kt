@@ -55,7 +55,11 @@ class StudioModelTest {
         dir.deleteRecursively()
     }
 
-    private class MemorySession(override var projectId: String? = null, override var bank: Int = 0) : StudioSession
+    private class MemorySession(
+        override var projectId: String? = null,
+        override var bank: Int = 0,
+        override var tipDismissed: Boolean = false,
+    ) : StudioSession
 
     private class MemoryLastSent(var value: LastSent? = null) : LastSentStore {
         override fun read() = value
@@ -460,10 +464,67 @@ class StudioModelTest {
     }
 
     @Test
+    fun theFirstStartTipShowsUntilItIsClosed() = runTest {
+        val session = MemorySession()
+        val studio = model(session = session)
+        studio.open()
+        assertTrue(studio.state.value.tip)
+        studio.dismissTip()
+        assertFalse(studio.state.value.tip)
+        assertTrue(session.tipDismissed)
+        val again = model(session = session)
+        again.open()
+        assertFalse(again.state.value.tip)
+    }
+
+    @Test
+    fun aSuccessfulSendClosesTheTipAndAFailedOneKeepsIt() = runTest {
+        val badge = FakeBadge()
+        badge.result = SendResult.Error(SendError.NotFound)
+        val studio = model(badge = badge)
+        studio.open()
+        runCurrent()
+        studio.send()
+        badge.gate.complete(Unit)
+        runCurrent()
+        assertTrue(studio.state.value.sheet is SendSheet.Failed)
+        assertTrue(studio.state.value.tip)
+        val second = FakeBadge()
+        val again = model(badge = second)
+        again.open()
+        runCurrent()
+        again.send()
+        second.gate.complete(Unit)
+        runCurrent()
+        assertEquals(SendSheet.Sent, again.state.value.sheet)
+        assertFalse(again.state.value.tip)
+    }
+
+    @Test
+    fun hintsMarkPhoneFontCharactersAndUnknownShortcodesOfTheOpenBank() = runTest {
+        val studio = model()
+        studio.open()
+        runCurrent()
+        studio.setMessage(1, "A語 :nosuch: :mug:")
+        runCurrent()
+        val hints = studio.state.value.hints
+        assertEquals(studio.state.value.project!!.banks[0].messages.size, hints.size)
+        assertEquals("A語 :nosuch: :mug:", hints[1].text)
+        assertEquals(listOf(MessageHints.Mark(1, 2, "語")), hints[1].fallbacks)
+        assertEquals(listOf(MessageHints.Mark(3, 11, "nosuch")), hints[1].unknown)
+        assertTrue(hints[0].isEmpty)
+        studio.selectBank(1)
+        assertEquals(emptyList<MessageHints>(), studio.state.value.hints) // none from the bank before
+        runCurrent()
+        assertEquals(studio.state.value.project!!.banks[1].messages.size, studio.state.value.hints.size)
+    }
+
+    @Test
     fun typingDoesNotRewriteTheSavedBankEachTime() = runTest {
         var bankWrites = 0
         val session = object : StudioSession {
             override var projectId: String? = null
+            override var tipDismissed = false
             override var bank: Int = 0
                 set(value) {
                     bankWrites++

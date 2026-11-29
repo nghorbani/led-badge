@@ -36,10 +36,11 @@ fun interface BadgeSender {
     suspend fun send(buffer: ByteArray, progress: (sent: Int, total: Int) -> Unit): SendResult
 }
 
-/** The project and bank the Studio reopens on. */
+/** The project and bank the Studio reopens on, and whether the first-start tip is done with. */
 interface StudioSession {
     var projectId: String?
     var bank: Int
+    var tipDismissed: Boolean
 }
 
 /** The full-height send sheet: while sending, after success, after a failure. */
@@ -66,6 +67,10 @@ data class StudioState(
     val saveFailed: Boolean = false,
     /** The bank (0-based) just cleared, while its undo is still possible. */
     val cleared: Int? = null,
+    /** The open bank's messages as the badge will draw them, for the field hints; empty while it compiles. */
+    val hints: List<MessageHints> = emptyList(),
+    /** The first-start tip on how to plug the badge in; it goes when closed or after a send went through. */
+    val tip: Boolean = false,
 )
 
 /**
@@ -127,6 +132,7 @@ class StudioModel(
         }
         val (id, bank) = Restore.pick(projects, session.projectId, session.bank) ?: return
         isConnected = connected()
+        _state.update { it.copy(tip = !session.tipDismissed) }
         show(projects, id, store.load(id), bank)
     }
 
@@ -175,7 +181,7 @@ class StudioModel(
     fun selectBank(bank: Int) {
         if (bank !in 0 until BadgeLimits.BANKS) return
         session.bank = bank
-        _state.update { it.copy(bank = bank) }
+        _state.update { it.copy(bank = bank, hints = emptyList()) }
         _state.value.project?.let(::compile)
     }
 
@@ -239,6 +245,11 @@ class StudioModel(
         editProject { it.copy(brightness = percent) }
     }
 
+    fun dismissTip() {
+        session.tipDismissed = true
+        _state.update { it.copy(tip = false) }
+    }
+
     /** Saves every pending edit now: the screen calls this when the app goes to the background. */
     suspend fun flush() = autosaver.flush()
 
@@ -270,7 +281,11 @@ class StudioModel(
                 null
             }
             val sheet = when (result) {
-                is SendResult.Sent -> SendSheet.Sent.also { ledger.succeeded(ticket) }
+                is SendResult.Sent -> SendSheet.Sent.also {
+                    ledger.succeeded(ticket)
+                    // The cable worked once; the tip about it has done its job.
+                    if (_state.value.tip) dismissTip()
+                }
                 is SendResult.Error -> SendSheet.Failed(result.error.text).also { ledger.failed(ticket) }
                 null -> SendSheet.Failed(UNEXPECTED).also { ledger.failed(ticket) }
             }
@@ -302,7 +317,10 @@ class StudioModel(
         undo = null
         // A finished send sheet belongs to the project it sent; it goes with it.
         _state.update {
-            it.copy(projects = projects, projectId = id, project = project, bank = bank, compiled = null, bar = null, sheet = null, cleared = null)
+            it.copy(
+                projects = projects, projectId = id, project = project, bank = bank,
+                compiled = null, bar = null, sheet = null, cleared = null, hints = emptyList(),
+            )
         }
         project?.let(::compile)
     }
@@ -325,16 +343,17 @@ class StudioModel(
         compile(edited)
     }
 
-    /** Compiles [project] and renders the open bank off the main thread; a newer call cancels this one. */
+    /** Compiles [project], renders the open bank and finds its hints off the main thread; a newer call cancels this one. */
     private fun compile(project: Project) {
         compileJob?.cancel()
         val bank = _state.value.bank
         compileJob = scope.launch {
-            val (compiled, preview) = withContext(compileDispatcher) {
-                compiler().compile(project, clock()) to renderer().render(project.banks[bank])
+            val (compiled, preview, hints) = withContext(compileDispatcher) {
+                val open = project.banks[bank]
+                Triple(compiler().compile(project, clock()), renderer().render(open), MessageHints.of(open, renderer()))
             }
             compiledFor = project
-            _state.update { it.copy(compiled = compiled, preview = preview) }
+            _state.update { it.copy(compiled = compiled, preview = preview, hints = hints) }
             refreshBar()
             if (sendQueued) {
                 sendQueued = false

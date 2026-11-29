@@ -9,6 +9,9 @@ package io.github.nghorbani.ledbadge.core
  */
 class BankRenderer(private val layout: TextLayout) {
 
+    /** [text] laid out as the badge draws it, with its phone-font characters and unknown shortcodes. */
+    fun laid(text: String): LaidText = layout.layout(text)
+
     /** The bank's width in pixels, measured without drawing it. */
     fun measure(bank: Bank): Int = width(bank, laidMessages(bank))
 
