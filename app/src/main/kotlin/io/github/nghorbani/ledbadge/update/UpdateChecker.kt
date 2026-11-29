@@ -47,9 +47,10 @@ fun interface ReleaseSource {
 /**
  * When the next check may run: one day after the last attempt (success or not), never before a
  * retry time the server asked for. A last attempt in the future means the clock moved back, so a
- * check is due; a retry time more than a day ahead is ignored for the same reason.
+ * check is due; a retry time more than a day ahead is ignored for the same reason. [offer] is
+ * what the last answered check found, kept until a later answer replaces it.
  */
-data class UpdateSchedule(val lastAttempt: Long?, val notBefore: Long? = null) {
+data class UpdateSchedule(val lastAttempt: Long?, val notBefore: Long? = null, val offer: Offer? = null) {
     fun isDue(now: Long): Boolean {
         if (notBefore != null && now < notBefore && notBefore - now <= DAY) return false
         return lastAttempt == null || lastAttempt > now || now - lastAttempt >= DAY
@@ -114,7 +115,9 @@ object Releases {
  * screen's, and triggers only wait for it: triggers that arrive while it runs get its result, so
  * at most one request is in flight, and a trigger that is cancelled (its screen went away) stops
  * waiting while the check still finishes and records its result. The attempt is recorded before
- * the request goes out. Any failure shows nothing and is retried when the next check is due.
+ * the request goes out. The offer a check finds is stored with the schedule, so a call that is not
+ * due (another screen, the next start) returns it, as long as it is newer than the installed
+ * version; a failed or refused request keeps it and is retried when the next check is due.
  */
 class UpdateChecker(
     private val source: ReleaseSource,
@@ -129,7 +132,8 @@ class UpdateChecker(
     suspend fun checkIfDue(): Offer? {
         val check = synchronized(lock) {
             inFlight ?: run {
-                if (!state.read().isDue(clock())) return null
+                val schedule = state.read()
+                if (!schedule.isDue(clock())) return shown(schedule.offer)
                 // Lazy, so the request starts outside the lock.
                 scope.async(start = CoroutineStart.LAZY) { fetch() }.also { started ->
                     inFlight = started
@@ -143,15 +147,25 @@ class UpdateChecker(
 
     private suspend fun fetch(): Offer? {
         val now = clock()
-        state.write(UpdateSchedule(lastAttempt = now))
+        val kept = state.read().offer
+        state.write(UpdateSchedule(lastAttempt = now, offer = kept))
         val reply = try {
             source.latest()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return null
+            return shown(kept)
         }
-        state.write(UpdateSchedule(lastAttempt = now, notBefore = Releases.retryAt(reply.status, reply.headers, now)))
-        return if (reply.status == 200) Releases.offer(reply.body, installed) else null
+        // Only an answered request replaces the offer; a refusal keeps the one already found.
+        val offer = if (reply.status == 200) Releases.offer(reply.body, installed) else kept
+        state.write(UpdateSchedule(lastAttempt = now, notBefore = Releases.retryAt(reply.status, reply.headers, now), offer = offer))
+        return shown(offer)
+    }
+
+    /** [offer] while its version is newer than the installed one; null once that version is installed. */
+    private fun shown(offer: Offer?): Offer? {
+        val version = offer?.let { Version.parse(it.version) } ?: return null
+        val current = Version.parse(installed) ?: return null
+        return offer.takeIf { version > current }
     }
 }

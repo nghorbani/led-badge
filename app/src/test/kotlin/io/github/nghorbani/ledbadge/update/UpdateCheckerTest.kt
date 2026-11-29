@@ -123,7 +123,7 @@ class UpdateCheckerTest {
         val checker = UpdateChecker(source, state, installed = "0.1.4", scope = backgroundScope, clock = { 7 * day })
         assertEquals("0.2.0", checker.checkIfDue()?.version)
         assertEquals(7 * day, state.schedule.lastAttempt)
-        assertNull(checker.checkIfDue())
+        assertEquals("0.2.0", checker.checkIfDue()?.version) // not due: the stored offer, no second request
         assertEquals(1, source.calls)
     }
 
@@ -206,5 +206,67 @@ class UpdateCheckerTest {
         source.gate.complete(Unit)
         assertEquals("0.2.0", pending[2].await()?.version)
         assertEquals(1, source.calls)
+    }
+
+    @Test
+    fun aRetryTimeMoreThanADayAheadIsIgnored() {
+        assertTrue(UpdateSchedule(lastAttempt = 0, notBefore = 3 * day).isDue(now = day))
+        assertFalse(UpdateSchedule(lastAttempt = day - 1, notBefore = 3 * day).isDue(now = day))
+    }
+
+    @Test
+    fun aFoundOfferIsShownAgainWithoutASecondRequest() = runTest {
+        val state = FakeState()
+        val source = FakeSource { HttpReply(200, emptyMap(), release("v0.2.0")) }
+        UpdateChecker(source, state, installed = "0.1.4", scope = backgroundScope, clock = { 7 * day }).checkIfDue()
+        // The app starts again an hour later: a new checker over the same stored state.
+        val later = UpdateChecker(source, state, installed = "0.1.4", scope = backgroundScope, clock = { 7 * day + 3_600_000 })
+        assertEquals("0.2.0", later.checkIfDue()?.version)
+        assertEquals(1, source.calls)
+    }
+
+    @Test
+    fun anOfferFoundAfterTheOnlyTriggerLeftIsStillShown() = runTest {
+        val state = FakeState()
+        val source = FakeSource(open = false) { HttpReply(200, emptyMap(), release("v0.2.0")) }
+        val checker = UpdateChecker(source, state, installed = "0.1.4", scope = backgroundScope, clock = { 7 * day })
+        val trigger = async { checker.checkIfDue() }
+        runCurrent()
+        trigger.cancel() // the screen went away before the reply came
+        source.gate.complete(Unit)
+        runCurrent()
+        assertEquals("0.2.0", checker.checkIfDue()?.version)
+        assertEquals(1, source.calls)
+    }
+
+    @Test
+    fun aStoredOfferIsHiddenOnceThatVersionIsInstalled() = runTest {
+        val state = FakeState(UpdateSchedule(lastAttempt = 7 * day, offer = Offer("0.2.0", Releases.PAGE + "v0.2.0")))
+        val source = FakeSource { HttpReply(200, emptyMap(), release("v0.2.0")) }
+        val checker = UpdateChecker(source, state, installed = "0.2.0", scope = backgroundScope, clock = { 7 * day + 1 })
+        assertNull(checker.checkIfDue())
+        assertEquals(0, source.calls)
+    }
+
+    @Test
+    fun aFailedOrRefusedCheckKeepsTheStoredOffer() = runTest {
+        val stored = Offer("0.2.0", Releases.PAGE + "v0.2.0")
+        val offline = FakeState(UpdateSchedule(lastAttempt = 0, offer = stored))
+        val down = UpdateChecker(FakeSource { throw java.io.IOException("offline") }, offline, installed = "0.1.4", scope = backgroundScope, clock = { 7 * day })
+        assertEquals(stored, down.checkIfDue())
+        assertEquals(stored, offline.schedule.offer)
+        val limited = FakeState(UpdateSchedule(lastAttempt = 0, offer = stored))
+        val refused = UpdateChecker(FakeSource { HttpReply(429, mapOf("Retry-After" to "60"), "") }, limited, installed = "0.1.4", scope = backgroundScope, clock = { 7 * day })
+        assertEquals(stored, refused.checkIfDue())
+        assertEquals(stored, limited.schedule.offer)
+    }
+
+    @Test
+    fun aReleaseThatIsNoLongerNewerClearsTheStoredOffer() = runTest {
+        val state = FakeState(UpdateSchedule(lastAttempt = 0, offer = Offer("0.2.0", Releases.PAGE + "v0.2.0")))
+        val source = FakeSource { HttpReply(200, emptyMap(), release("v0.1.4")) }
+        val checker = UpdateChecker(source, state, installed = "0.1.4", scope = backgroundScope, clock = { 7 * day })
+        assertNull(checker.checkIfDue())
+        assertNull(state.schedule.offer)
     }
 }
