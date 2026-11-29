@@ -19,6 +19,10 @@ class BadgeAssets(
     val sprites: Map<String, Bitmap1>,
     val emoji: Map<String, String>,
 ) {
+    /** These assets with [own] sprites after the built-ins; a built-in keeps its name. */
+    fun withOwnSprites(own: Map<String, Bitmap1>): BadgeAssets =
+        BadgeAssets(glyphs, spacing, sprites + own.filterKeys { it !in sprites }, emoji)
+
     companion object {
         private val json = Json { ignoreUnknownKeys = true }
 
