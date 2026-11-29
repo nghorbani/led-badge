@@ -20,7 +20,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.unit.dp
-import io.github.nghorbani.ledbadge.core.BadgeLimits
 import io.github.nghorbani.ledbadge.core.Bitmap1
 import kotlin.math.roundToInt
 
@@ -83,12 +82,11 @@ fun BadgeDrawing(modifier: Modifier = Modifier, highlightButton: Boolean = false
  * the row around it says what the bank holds.
  */
 @Composable
-fun LedThumbnail(bitmap: Bitmap1?, columns: Int, centred: Boolean, modifier: Modifier = Modifier) {
+fun LedThumbnail(bitmap: Bitmap1?, columns: Int, start: Int, modifier: Modifier = Modifier) {
     Canvas(modifier.background(PANEL, RoundedCornerShape(6.dp)).padding(3.dp)) {
         val pitch = minOf(size.width / columns, size.height / Bitmap1.HEIGHT)
         val left = (size.width - pitch * columns) / 2
         val top = (size.height - pitch * Bitmap1.HEIGHT) / 2
-        val start = if (centred && bitmap != null) (minOf(bitmap.width, BadgeLimits.FRAME_WIDTH) - columns) / 2 else 0
         for (y in 0 until Bitmap1.HEIGHT) for (c in 0 until columns) {
             val x = start + c
             val lit = bitmap != null && x in 0 until bitmap.width && bitmap[x, y]
@@ -96,6 +94,9 @@ fun LedThumbnail(bitmap: Bitmap1?, columns: Int, centred: Boolean, modifier: Mod
         }
     }
 }
+
+/** Test tag of the row of lights that shows how full the badge's memory is. */
+internal const val BUDGET_LIGHTS = "budget-lights"
 
 /**
  * Progress as a row of the badge's lights on its dark panel: [fraction] of them lit, or, while

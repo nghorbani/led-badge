@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -36,10 +37,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import io.github.nghorbani.ledbadge.R
 import io.github.nghorbani.ledbadge.core.Bank
@@ -293,22 +296,39 @@ private fun BankRow(index: Int, bank: Bank, byteColumns: Int?, actions: ArrangeA
     }
 }
 
-/** "Badge space 85%" over a bar of lights, with columns in a details line. */
+/** How much of the badge's memory [used] byte-columns take, in percent. */
+private fun spacePercent(used: Int) = used * 100 / Budget.MAX_BYTE_COLUMNS
+
+/**
+ * "Badge space 85%" over a row of lights, amber once the content is over the badge's memory: the
+ * line above the banks and the Arrange sheet's meter. Before the first compile it shows nothing used.
+ */
+@Composable
+internal fun BadgeSpaceMeter(budget: Budget?, titleStyle: TextStyle) {
+    val used = budget?.totalByteColumns ?: 0
+    val over = (budget?.overBy ?: 0) > 0
+    Column {
+        Text(stringResource(R.string.badge_space, spacePercent(used)), style = titleStyle)
+        Spacer(Modifier.height(4.dp))
+        val dots = 30
+        val lit = (used * dots + Budget.MAX_BYTE_COLUMNS - 1) / Budget.MAX_BYTE_COLUMNS
+        Canvas(Modifier.fillMaxWidth().height(14.dp).testTag(BUDGET_LIGHTS)) {
+            val pitch = size.width / dots
+            val radius = minOf(pitch, size.height) * 0.4f
+            for (i in 0 until dots) {
+                val color = if (i < lit) (if (over) Color(0xFFFFB300) else LED_ON) else Color(0x33888888)
+                drawCircle(color, radius, Offset(pitch * (i + 0.5f), size.height / 2))
+            }
+        }
+    }
+}
+
+/** The Arrange sheet's meter, with columns in a details line. */
 @Composable
 private fun BadgeSpace(budget: Budget) {
     val used = budget.totalByteColumns
-    val percent = used * 100 / Budget.MAX_BYTE_COLUMNS
-    Text(stringResource(R.string.badge_space, percent), style = MaterialTheme.typography.titleMedium)
-    val dots = 30
-    val lit = (used * dots + Budget.MAX_BYTE_COLUMNS - 1) / Budget.MAX_BYTE_COLUMNS
-    Canvas(Modifier.fillMaxWidth().height(14.dp)) {
-        val pitch = size.width / dots
-        val radius = minOf(pitch, size.height) * 0.4f
-        for (i in 0 until dots) {
-            val color = if (i < lit) (if (budget.overBy > 0) Color(0xFFFFB300) else LED_ON) else Color(0x33888888)
-            drawCircle(color, radius, Offset(pitch * (i + 0.5f), size.height / 2))
-        }
-    }
+    val percent = spacePercent(used)
+    BadgeSpaceMeter(budget, MaterialTheme.typography.titleMedium)
     val detail = when {
         budget.overBy > 0 -> pluralStringResource(R.plurals.too_large, budget.overBy * 8, budget.overBy * 8)
         percent > 90 -> stringResource(R.string.almost_full, used * 8, Budget.MAX_BYTE_COLUMNS * 8)

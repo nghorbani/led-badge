@@ -1,5 +1,6 @@
 package io.github.nghorbani.ledbadge.ui
 
+import io.github.nghorbani.ledbadge.core.BankMode
 import io.github.nghorbani.ledbadge.core.Bitmap1
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -41,5 +42,13 @@ class LedPreviewTest {
     fun aStillFrameShowsItsMiddleAndWideContentItsStart() {
         assertEquals(2, visibleStart(Bitmap1(48), PreviewMotion.Still, elapsedMs = 9999))
         assertEquals(0, visibleStart(Bitmap1(90), PreviewMotion.Still, elapsedMs = 9999))
+    }
+
+    @Test
+    fun aThumbnailShowsWhatThePreviewShowsFirst() {
+        assertEquals(0, thumbnailStart(width = 200, columns = 30, mode = BankMode.SCROLL_LEFT)) // the strip's start
+        assertEquals(9, thumbnailStart(width = 96, columns = 30, mode = BankMode.ANIMATION)) // the middle of frame 1
+        assertEquals(9, thumbnailStart(width = 48, columns = 30, mode = BankMode.LASER)) // the middle of the frame
+        assertEquals(0, thumbnailStart(width = 90, columns = 30, mode = BankMode.STILL)) // wider than a frame: its start
     }
 }

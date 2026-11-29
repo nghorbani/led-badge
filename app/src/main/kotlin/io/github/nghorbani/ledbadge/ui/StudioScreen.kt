@@ -300,7 +300,13 @@ fun StudioScreen(
                                     // A message that decides its bank's effect edits the bank's; one that shares it gets its own sheet.
                                     onEffects = if (!real) null else fun() {
                                         focusManager.clearFocus()
-                                        if (Effects.sharesBank(each, message)) messageEffects = message else effectsOpen = true
+                                        if (Effects.sharesBank(each, message)) {
+                                            // A refusal before goes; a new one comes into view again.
+                                            noRoom = null
+                                            messageEffects = message
+                                        } else {
+                                            effectsOpen = true
+                                        }
                                     },
                                 )
                                 hint?.let { HintLines(it, onPick = { mark -> select(message, mark) }) }
@@ -514,14 +520,7 @@ private fun NoRoomNote(needed: Int) {
 
 /** "Badge space 84%" over a row of lights: how full the badge's memory is. */
 @Composable
-private fun BadgeMemory(budget: Budget?) {
-    Column {
-        val used = budget?.totalByteColumns ?: 0
-        Text(stringResource(R.string.badge_space, used * 100 / Budget.MAX_BYTE_COLUMNS), style = MaterialTheme.typography.labelLarge)
-        Spacer(Modifier.height(4.dp))
-        LedDotBar(used.toFloat() / Budget.MAX_BYTE_COLUMNS)
-    }
-}
+private fun BadgeMemory(budget: Budget?) = BadgeSpaceMeter(budget, MaterialTheme.typography.labelLarge)
 
 /** "Scroll left · speed 4": the bank's effect and speed, which hold for every message in it. */
 @Composable
@@ -576,7 +575,7 @@ private fun BankRow(index: Int, bank: Bank, thumbnail: Bitmap1?, share: Int?, on
     ) {
         Box(Modifier.padding(12.dp)) {
             BankHeader(index, bank, share, open = false) {
-                LedThumbnail(thumbnail, columns = 30, centred = bank.mode !in BankMode.SCROLL, modifier = Modifier.width(104.dp).height(28.dp))
+                LedThumbnail(thumbnail, columns = 30, start = thumbnailStart(thumbnail?.width ?: 0, 30, bank.mode), modifier = Modifier.width(104.dp).height(28.dp))
             }
         }
     }

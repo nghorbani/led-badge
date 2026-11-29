@@ -31,6 +31,8 @@ import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -549,6 +551,8 @@ class StudioScreenTest {
         tryLaser() // Party A uses all eight banks; a message between two others needs two
         rule.onNodeWithText(note).assertIsDisplayed()
         assertEquals(before, model.state.value.project)
+        tryLaser() // the same refusal again, with the note scrolled away first
+        rule.onNodeWithText(note).assertIsDisplayed()
         rule.runOnIdle { model.clearBank(7) }
         rule.mainClock.advanceTimeBy(1_000)
         rule.waitForIdle()
@@ -714,5 +718,17 @@ class StudioScreenTest {
         waitFor { model.state.value.compiled is Compiled.TooLarge && model.state.value.bar?.canSend == false }
         rule.onNodeWithText(sendLabel).assertIsNotEnabled()
         rule.onNodeWithText("Shorten a message or remove frames.", substring = true).assertIsDisplayed()
+        scrollTo("memory")
+        val lights = rule.onAllNodesWithTag(BUDGET_LIGHTS).onFirst().captureToImage().asAndroidBitmap()
+        assertTrue("the memory line turns amber over the limit", amberPixels(lights) > 0)
+    }
+
+    private fun amberPixels(image: Bitmap): Int {
+        var lit = 0
+        for (y in 0 until image.height) for (x in 0 until image.width) {
+            val c = image.getPixel(x, y)
+            if (AndroidColor.red(c) > 200 && AndroidColor.green(c) in 140..210 && AndroidColor.blue(c) < 80) lit++
+        }
+        return lit
     }
 }

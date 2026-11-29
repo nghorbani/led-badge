@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import io.github.nghorbani.ledbadge.R
 import io.github.nghorbani.ledbadge.core.BadgeLimits
+import io.github.nghorbani.ledbadge.core.BankMode
 import io.github.nghorbani.ledbadge.core.Bitmap1
 import io.github.nghorbani.ledbadge.core.DeviceFacts
 
@@ -73,6 +74,18 @@ fun visibleStart(strip: Bitmap1, motion: PreviewMotion, elapsedMs: Long): Int {
  */
 fun shownStart(strip: Bitmap1, motion: PreviewMotion, elapsedMs: Long, playing: Boolean): Int =
     if (!playing && elapsedMs == 0L && motion is PreviewMotion.Scroll) 0 else visibleStart(strip, motion, elapsedMs)
+
+/**
+ * The first of [columns] columns a bank row's still thumbnail of a [width] wide bank in [mode] shows,
+ * as the preview first shows it: a scrolling strip from its start, the middle of an animation's first
+ * frame, a still message in the middle of its frame or, wider than a frame, from its start.
+ */
+fun thumbnailStart(width: Int, columns: Int, mode: Int): Int = when {
+    mode in BankMode.SCROLL -> 0
+    mode == BankMode.ANIMATION -> (BadgeLimits.FRAME_WIDTH - columns) / 2
+    width <= BadgeLimits.FRAME_WIDTH -> (width - columns) / 2
+    else -> 0
+}
 
 /**
  * The large LED preview of one bank on a dark panel, whatever the app's theme. The strip is kept
