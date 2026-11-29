@@ -50,6 +50,18 @@ class SpriteLibraryTest {
     }
 
     @Test
+    fun savingTheSameSpriteAgainCountsAsSaved() = runBlocking {
+        val lib = library()
+        assertNull(lib.add("star", star))
+        val written = file.readText()
+        // A save that went through while a rotation hid its answer is tried again: it is done already.
+        assertNull(lib.add("star", star))
+        assertEquals(written, file.readText())
+        assertEquals(SpriteNameProblem.TAKEN, lib.add("star", Bitmap1.fromRows(listOf("#"))))
+        assertEquals(SpriteNameProblem.TAKEN, lib.add("mug", star)) // a built-in name stays taken
+    }
+
+    @Test
     fun aSpriteOutsideTheWidthRulesIsRefused() {
         assertThrows(IllegalArgumentException::class.java) { runBlocking { library().add("wide", Bitmap1(257)) } }
     }

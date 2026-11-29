@@ -68,6 +68,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshots.SnapshotStateMap
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -158,9 +160,10 @@ fun StudioScreen(
     }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    // The text fields keep their own cursor; the model holds the text. Reset when the bank changes.
-    val fields = remember(state.projectId, state.bank) { mutableStateMapOf<Int, TextFieldValue>() }
-    var focused by remember(state.projectId, state.bank) { mutableIntStateOf(0) }
+    // The text fields keep their own cursor; the model holds the text. Reset when the bank changes,
+    // kept while the pixel editor is open, so its sprite goes where the cursor was.
+    val fields = rememberSaveable(state.projectId, state.bank, saver = FieldsSaver) { mutableStateMapOf() }
+    var focused by rememberSaveable(state.projectId, state.bank) { mutableIntStateOf(0) }
     val focusManager = LocalFocusManager.current
     val requesters = remember(state.projectId, state.bank) { mutableMapOf<Int, FocusRequester>() }
     val bank = state.project?.banks?.getOrNull(state.bank)
@@ -636,6 +639,20 @@ private fun MessageField(
         }
     }
 }
+
+/** The message fields' cursors as plain values: index, text, selection start and end for each. */
+private val FieldsSaver = Saver<SnapshotStateMap<Int, TextFieldValue>, ArrayList<Any>>(
+    save = { fields ->
+        ArrayList<Any>().apply {
+            fields.forEach { (index, value) -> addAll(listOf(index, value.text, value.selection.start, value.selection.end)) }
+        }
+    },
+    restore = { saved ->
+        mutableStateMapOf<Int, TextFieldValue>().apply {
+            saved.chunked(4).forEach { (index, text, start, end) -> put(index as Int, TextFieldValue(text as String, TextRange(start as Int, end as Int))) }
+        }
+    },
+)
 
 @Composable
 private fun EmojiBar(choices: List<EmojiChoice>, onPick: (String) -> Unit, onDraw: () -> Unit) {

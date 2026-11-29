@@ -101,7 +101,7 @@ class TextLayout(private val assets: BadgeAssets, private val rasterizer: GlyphR
 
     companion object {
         /** A shortcode: a colon, a sprite name of 1 to 32 lowercase letters, digits or underscores, a colon. */
-        const val SHORTCODE_PATTERN = ":([a-z0-9_]{1,32}):"
+        const val SHORTCODE_PATTERN = ":([${SpriteRules.NAME_CHARS}]{1,${SpriteRules.MAX_NAME}}):"
 
         private val SHORTCODE: Pattern = Pattern.compile(SHORTCODE_PATTERN)
 

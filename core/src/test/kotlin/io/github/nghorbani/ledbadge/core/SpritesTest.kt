@@ -66,5 +66,14 @@ class SpritesTest {
         assertTrue(laid.unknownShortcodes.isEmpty())
     }
 
+    @Test
+    fun theLongestNameTheRulesAllowWorksAsAShortcode() {
+        val name = "a".repeat(SpriteRules.MAX_NAME)
+        assertNull(SpriteRules.nameProblem(name, emptySet()))
+        val laid = TextLayout(BadgeAssets.load().withOwnSprites(mapOf(name to heart)), GlyphRasterizer.NONE).layout("HI :$name:")
+        assertTrue(laid.unknownShortcodes.isEmpty())
+        assertTrue(laid.items.last() is LaidItem.Sprite)
+    }
+
     private fun json(rows: List<String>) = rows.joinToString(",", "[", "]") { "\"$it\"" }
 }

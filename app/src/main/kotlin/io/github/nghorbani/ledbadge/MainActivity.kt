@@ -14,6 +14,7 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -44,6 +45,9 @@ class MainActivity : ComponentActivity() {
             BadgeStudioTheme {
                 var usbTest by rememberSaveable { mutableStateOf(false) }
                 var drawing by rememberSaveable { mutableStateOf(false) }
+                // The Studio keeps its saved state (the message being edited, its cursor) while another
+                // screen is open, so a sprite drawn meanwhile goes where the cursor was.
+                val screens = rememberSaveableStateHolder()
                 if (drawing) {
                     PixelEditorScreen(
                         taken = studio.spriteNames,
@@ -62,15 +66,17 @@ class MainActivity : ComponentActivity() {
                     DiagnosticsScreen(diagnostics)
                 } else {
                     val choices by studio.emojiChoices.collectAsStateWithLifecycle()
-                    StudioScreen(
-                        studio.model,
-                        choices,
-                        onUsbTest = {
-                            diagnostics.refresh()
-                            usbTest = true
-                        },
-                        onDraw = { drawing = true },
-                    )
+                    screens.SaveableStateProvider("studio") {
+                        StudioScreen(
+                            studio.model,
+                            choices,
+                            onUsbTest = {
+                                diagnostics.refresh()
+                                usbTest = true
+                            },
+                            onDraw = { drawing = true },
+                        )
+                    }
                 }
             }
         }

@@ -625,6 +625,28 @@ class StudioScreenTest {
     }
 
     @Test
+    fun theMessageBeingEditedStaysTheEmojiBarsTargetWhileTheEditorIsOpen() {
+        val mug = EmojiChoice("mug", "🍺", Bitmap1(3))
+        val shown = mutableStateOf(true)
+        val model = start(FakeBadge(SendResult.Sent(110, viaSetReport = false)), choices = listOf(mug), shown = shown, keyboard = false)
+        val before = model.state.value.project!!.banks[0].messages
+        rule.onNode(hasSetTextAction() and hasText("Message 3")).performClick() // the emoji bar's target
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.runOnIdle { shown.value = false } // Draw: the pixel editor takes the screen
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        rule.runOnIdle { shown.value = true } // back from the editor with a new sprite
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        rule.onNode(hasContentDescription("Badge emoji mug")).performClick()
+        waitFor { model.state.value.project!!.banks[0].messages != before }
+        val after = model.state.value.project!!.banks[0].messages
+        assertEquals(before[0], after[0]) // not the first message
+        assertEquals(before[2].length + mug.emoji!!.length, after[2].length)
+        assertTrue(mug.emoji in after[2])
+    }
+
+    @Test
     fun afterTheFirstMessageGetsItsOwnEffectTheEmojiBarTypesIntoItsBank() {
         val mug = EmojiChoice("mug", "\uD83C\uDF7A", Bitmap1(3))
         val model = start(FakeBadge(SendResult.Sent(110, viaSetReport = false)), choices = listOf(mug), keyboard = false)

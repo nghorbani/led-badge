@@ -33,9 +33,10 @@ class SpriteLibrary(private val file: File, private val builtIn: Set<String>) {
     }
 
     /**
-     * Adds [image] as the new sprite [name]: null when saved, else why the name cannot be used (a
-     * built-in or own sprite has it, or it breaks the rule). Throws for an image outside the width
-     * rule and when reading or writing the file fails.
+     * Adds [image] as the new sprite [name]: null when saved (also when this very sprite is saved
+     * already), else why the name cannot be used (a built-in or another own sprite has it, or it
+     * breaks the rule). Throws for an image outside the width rule and when reading or writing the
+     * file fails.
      */
     suspend fun add(name: String, image: Bitmap1): SpriteNameProblem? {
         require(SpriteRules.fits(image)) { "a sprite is 1 to ${SpriteRules.MAX_WIDTH} columns wide, got ${image.width}" }
@@ -43,6 +44,8 @@ class SpriteLibrary(private val file: File, private val builtIn: Set<String>) {
             val stored = stored()
             if (stored == null) moveAside()
             val entries = stored.orEmpty()
+            // The same lights under the same name are saved already (a save whose answer a rotation hid).
+            if (name !in builtIn && entries[name] == image.rows()) return@io null
             // A stored name stays taken even when this version cannot use its entry: the save keeps it.
             SpriteRules.nameProblem(name, builtIn + entries.keys)?.let { return@io it }
             AtomicFiles.write(file, SpriteLibraryJson.encodeStored(entries + (name to image.rows())).toByteArray())

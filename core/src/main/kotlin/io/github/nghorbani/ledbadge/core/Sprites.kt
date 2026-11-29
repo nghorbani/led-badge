@@ -10,7 +10,10 @@ enum class SpriteNameProblem { EMPTY, CHARACTERS, TOO_LONG, TAKEN }
 object SpriteRules {
     const val MAX_NAME = 32
     const val MAX_WIDTH = 256
-    private val NAME = Regex("[a-z0-9_]+")
+
+    /** The characters of a shortcode name, as a regex character class body; [TextLayout] reads shortcodes with it. */
+    const val NAME_CHARS = "a-z0-9_"
+    private val NAME = Regex("[$NAME_CHARS]+")
 
     /** Null when [name] can name a new sprite, else why not; [taken] holds the names in use, built-in and own. */
     fun nameProblem(name: String, taken: Set<String>): SpriteNameProblem? = when {
