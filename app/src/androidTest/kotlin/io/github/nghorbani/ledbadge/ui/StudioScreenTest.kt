@@ -710,7 +710,12 @@ class StudioScreenTest {
     fun aPausedPreviewEditedWhileOffScreenStartsOverWhenItComesBack() {
         val model = start(FakeBadge(SendResult.Sent(110, viaSetReport = false)), height = 560.dp)
         rule.mainClock.advanceTimeBy(6_000) // the strip scrolls well in
-        tapLabel("Pause preview")
+        // On the short screen the button sits under the bars below the list, where a tap lands on Send,
+        // and scrolling it up animates, which the paused clock never finishes; press it through its action.
+        rule.onNode(hasContentDescription("Pause preview")).performSemanticsAction(SemanticsActions.OnClick)
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        rule.onNode(hasContentDescription("Play preview")).assertExists()
         scrollTo("bank7") // on the short screen the open bank leaves the list, keeping only its saved state
         rule.onNodeWithTag(PREVIEW).assertDoesNotExist()
         rule.runOnIdle {
