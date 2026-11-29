@@ -1,7 +1,17 @@
 package io.github.nghorbani.ledbadge.ui
 
+import android.graphics.Bitmap
+import android.graphics.Color as AndroidColor
 import android.view.KeyEvent
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -12,7 +22,10 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -34,6 +47,7 @@ import io.github.nghorbani.ledbadge.send.LastSent
 import io.github.nghorbani.ledbadge.send.LastSentStore
 import io.github.nghorbani.ledbadge.send.SendLedger
 import io.github.nghorbani.ledbadge.studio.BadgeSender
+import io.github.nghorbani.ledbadge.studio.Effects
 import io.github.nghorbani.ledbadge.studio.SendSheet
 import io.github.nghorbani.ledbadge.studio.StudioModel
 import io.github.nghorbani.ledbadge.studio.StudioSession
@@ -48,6 +62,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -67,7 +82,7 @@ class StudioScreenTest {
         dir.deleteRecursively()
     }
 
-    private class FakeBadge(val result: SendResult) : BadgeSender {
+    private class FakeBadge(var result: SendResult) : BadgeSender {
         val gate = CompletableDeferred<Unit>()
 
         override suspend fun send(buffer: ByteArray, progress: (Int, Int) -> Unit): SendResult {
@@ -84,7 +99,21 @@ class StudioScreenTest {
         rule.waitForIdle()
     }
 
-    private fun start(badge: FakeBadge, choices: List<EmojiChoice> = emptyList()): StudioModel {
+    /** Counts confirm ticks, so a test can see how often the success moment played. */
+    private class CountingHaptics : HapticFeedback {
+        var confirms = 0
+
+        override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+            if (hapticFeedbackType == HapticFeedbackType.Confirm) confirms++
+        }
+    }
+
+    private fun start(
+        badge: FakeBadge,
+        choices: List<EmojiChoice> = emptyList(),
+        shown: MutableState<Boolean>? = null,
+        haptics: HapticFeedback? = null,
+    ): StudioModel {
         val renderer = BankRenderer(TextLayout(BadgeAssets.load(), PaintGlyphRasterizer()))
         val model = StudioModel(
             scope = scope,
@@ -110,7 +139,19 @@ class StudioScreenTest {
         runBlocking { model.open() }
         // The preview animates without end; a paused clock lets the screen count as idle.
         rule.mainClock.autoAdvance = false
-        rule.setContent { MaterialTheme { StudioScreen(model, choices, onUsbTest = {}) } }
+        rule.setContent {
+            val screen: @Composable () -> Unit = { MaterialTheme { StudioScreen(model, choices, onUsbTest = {}) } }
+            val withHaptics: @Composable () -> Unit = {
+                if (haptics == null) screen() else CompositionLocalProvider(LocalHapticFeedback provides haptics, content = screen)
+            }
+            // [shown] takes the screen out and back with only its saved state, as a rotation does.
+            if (shown == null) {
+                withHaptics()
+            } else {
+                val holder = rememberSaveableStateHolder()
+                if (shown.value) holder.SaveableStateProvider("studio", withHaptics)
+            }
+        }
         waitFor { model.state.value.bar != null }
         return model
     }
@@ -282,6 +323,8 @@ class StudioScreenTest {
         rule.runOnIdle { model.setMessage(0, "HI :nosuch:") }
         waitFor { model.state.value.hints.firstOrNull()?.unknown?.isNotEmpty() == true }
         rule.onNodeWithText("No sprite called :nosuch:").assertExists()
+        // Only a phone-font character can be swapped for a badge emoji.
+        rule.onNodeWithText("Pick a badge emoji instead").assertDoesNotExist()
     }
 
     @Test
@@ -308,6 +351,101 @@ class StudioScreenTest {
         rule.onNode(hasContentDescription("Play preview")).assertExists()
         tapLabel("Play preview")
         rule.onNode(hasContentDescription("Pause preview")).assertExists()
+    }
+
+    @Test
+    fun theSentSheetShowsTheStepsAndItsDoneButtonCanBeReached() {
+        val badge = FakeBadge(SendResult.Sent(110, viaSetReport = false))
+        val model = start(badge)
+        tap(sendLabel)
+        badge.gate.complete(Unit)
+        waitFor { model.state.value.sheet == SendSheet.Sent }
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNodeWithText("Sent to the badge").assertExists()
+        rule.onNodeWithText("1. Unplug the badge.").assertExists()
+        // The sheet scrolls, so the steps and Done stay reachable on a short screen.
+        rule.onNode(hasText("Done") and hasClickAction()).performScrollTo().performClick()
+        waitFor { model.state.value.sheet == null }
+    }
+
+    @Test
+    fun theSuccessTickAndRisePlayOncePerSendNotAgainWhenTheScreenIsRecreated() {
+        val badge = FakeBadge(SendResult.Sent(110, viaSetReport = false))
+        val haptics = CountingHaptics()
+        val shown = mutableStateOf(true)
+        val model = start(badge, shown = shown, haptics = haptics)
+        tap(sendLabel)
+        badge.gate.complete(Unit)
+        waitFor { model.state.value.sheet == SendSheet.Sent }
+        rule.mainClock.advanceTimeBy(1_000)
+        assertEquals(1, haptics.confirms)
+        rule.runOnIdle { shown.value = false } // a rotation: the screen goes and comes back
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        rule.runOnIdle { shown.value = true }
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        rule.onNodeWithText("Sent to the badge").assertExists()
+        assertEquals(1, haptics.confirms)
+        // The drawing is back in full, not stuck before its rise.
+        val drawing = rule.onNodeWithTag(SENT_BADGE).captureToImage().asAndroidBitmap()
+        assertTrue("the badge drawing shows after a recreate", litRedPixels(drawing) > 0)
+    }
+
+    @Test
+    fun aRetryThatGoesThroughPlaysTheSuccessMomentOnce() {
+        val badge = FakeBadge(SendResult.Error(SendError.NotFound))
+        val haptics = CountingHaptics()
+        val model = start(badge, haptics = haptics)
+        tap(sendLabel)
+        badge.gate.complete(Unit)
+        waitFor { model.state.value.sheet is SendSheet.Failed }
+        assertEquals(0, haptics.confirms)
+        badge.result = SendResult.Sent(110, viaSetReport = false)
+        tap("Retry")
+        waitFor { model.state.value.sheet == SendSheet.Sent }
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        rule.onNodeWithText("Sent to the badge").assertExists()
+        assertEquals(1, haptics.confirms)
+    }
+
+    @Test
+    fun aDecomposedAccentIsNamedButNotOfferedForSwapping() {
+        val model = start(FakeBadge(SendResult.Sent(110, viaSetReport = false)))
+        // The layout composes the accent, so its offsets no longer match the field.
+        rule.runOnIdle { model.setMessage(0, "e\u0301 \u8A9E") }
+        waitFor { model.state.value.hints.firstOrNull()?.fallbacks?.isNotEmpty() == true }
+        rule.onNodeWithText("The phone font draws \u00E9 \u8A9E; it may look rough.").assertExists()
+        rule.onNodeWithText("Pick a badge emoji instead").assertDoesNotExist()
+    }
+
+    /** Pixels in the lights' red, so a test can tell a drawn badge from an invisible one. */
+    private fun litRedPixels(image: Bitmap): Int {
+        var lit = 0
+        for (y in 0 until image.height step 2) for (x in 0 until image.width step 2) {
+            val c = image.getPixel(x, y)
+            if (AndroidColor.red(c) > 200 && AndroidColor.green(c) < 100 && AndroidColor.blue(c) < 90) lit++
+        }
+        return lit
+    }
+
+    @Test
+    fun aStillOrAnimationBankSaysWhatItShowsAndOnlyAMovingOneHasAPauseButton() {
+        val model = start(FakeBadge(SendResult.Sent(110, viaSetReport = false)))
+        rule.runOnIdle { model.selectBank(1) } // Party A's bank 2 is an animation
+        waitFor { model.state.value.bank == 1 }
+        val frames = model.state.value.project!!.banks[1].frames.size
+        rule.onNode(hasContentDescription("Badge preview, bank 2, Animation: $frames frames")).assertExists()
+        rule.onNode(hasContentDescription("Pause preview")).assertExists()
+        rule.runOnIdle {
+            model.selectBank(0)
+            model.applyEffect(Effects.of(model.state.value.project!!.banks[0]).copy(mode = BankMode.STILL))
+        }
+        waitFor { model.state.value.project!!.banks[0].mode == BankMode.STILL }
+        rule.onNode(hasContentDescription("Badge preview, bank 1, Still: DANCE LIKE NOBODY'S FILMING dance up")).assertExists()
+        rule.onNode(hasContentDescription("Pause preview")).assertDoesNotExist()
+        rule.onNode(hasContentDescription("Play preview")).assertDoesNotExist()
     }
 
     @Test

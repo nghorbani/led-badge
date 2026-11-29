@@ -6,6 +6,18 @@ import org.junit.Test
 
 class LedPreviewTest {
     @Test
+    fun aPausedScrollThatHasNotRunShowsTheStripFromItsStart() {
+        val strip = Bitmap1(100)
+        val scroll = PreviewMotion.Scroll(columnsPerSecond = 10.0)
+        assertEquals(0, shownStart(strip, scroll, elapsedMs = 0, playing = false))
+        // Running, or paused after it ran, it shows where the scroll is.
+        assertEquals(visibleStart(strip, scroll, 0), shownStart(strip, scroll, elapsedMs = 0, playing = true))
+        assertEquals(visibleStart(strip, scroll, 2_500), shownStart(strip, scroll, elapsedMs = 2_500, playing = false))
+        val frames = PreviewMotion.Frames(framesPerSecond = 2.0)
+        assertEquals(visibleStart(Bitmap1(96), frames, 0), shownStart(Bitmap1(96), frames, elapsedMs = 0, playing = false))
+    }
+
+    @Test
     fun aScrollingStripEntersFromTheRightAndStartsAgain() {
         val strip = Bitmap1(100)
         val scroll = PreviewMotion.Scroll(columnsPerSecond = 10.0)

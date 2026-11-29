@@ -67,9 +67,17 @@ fun visibleStart(strip: Bitmap1, motion: PreviewMotion, elapsedMs: Long): Int {
 }
 
 /**
+ * Which columns the preview shows: [visibleStart] while it runs or after it ran. A scrolling strip
+ * that is paused before it ran (with "Remove animations" on, or after an edit while paused) would
+ * sit just off the right edge, so it shows from its start instead.
+ */
+fun shownStart(strip: Bitmap1, motion: PreviewMotion, elapsedMs: Long, playing: Boolean): Int =
+    if (!playing && elapsedMs == 0L && motion is PreviewMotion.Scroll) 0 else visibleStart(strip, motion, elapsedMs)
+
+/**
  * The large LED preview of one bank on a dark panel, whatever the app's theme. The strip is kept
  * at one pixel per light, and only the 44 visible columns are drawn each frame. A moving bank has
- * a pause button; with "Remove animations" on, it starts paused on its first frame.
+ * a pause button; with "Remove animations" on, it starts paused, showing the start of the bank.
  */
 @Composable
 fun LedPreview(strip: Bitmap1?, motion: PreviewMotion, description: String, modifier: Modifier = Modifier) {
@@ -98,7 +106,7 @@ fun LedPreview(strip: Bitmap1?, motion: PreviewMotion, description: String, modi
             val radius = pitch * 0.38f
             val left = (size.width - pitch * VISIBLE_COLUMNS) / 2
             val top = (size.height - pitch * Bitmap1.HEIGHT) / 2
-            val first = strip?.let { visibleStart(it, motion, elapsed) } ?: 0
+            val first = strip?.let { shownStart(it, motion, elapsed, playing) } ?: 0
             for (y in 0 until Bitmap1.HEIGHT) {
                 for (c in 0 until VISIBLE_COLUMNS) {
                     val x = first + c

@@ -20,7 +20,8 @@ The renders are in `design/looks/`:
 | Playful: violet with pink and sunflower, Fredoka headings | `playful-light.png` | `playful-dark.png` |
 
 `warm-text200.png` shows the picked look at 200 % font size and `warm-360dp.png` on a 360 dp
-wide phone. The rejected looks stay in `Theme.kt` so the renders can be made again.
+wide phone. The rejected looks stay in `Theme.kt` so the renders can be made again; they cost
+the app the Fredoka font (about 155 KB) and two unused colour sets.
 
 `design/layouts/` holds three ways to show the eight memory banks and the messages inside them
 (bank tabs, a memory list, a memory map), rendered the same way for the next layout choice.
@@ -85,8 +86,9 @@ decorative shadows.
 - One authored moment: after a send, the bar of lights is full, the badge drawing rises in
   (300 ms, ease out) with its button lit, and the phone gives one confirm tick.
 - Sheets use the Material defaults (200 to 250 ms).
-- Only the open bank's large preview moves, at the bank's rate. It has a pause button; with
-  "Remove animations" on, it starts paused on its first frame.
+- Only the open bank's large preview moves, at the bank's rate. It has a pause button, and a
+  pause holds when another bank opens; with "Remove animations" on, it starts paused, showing
+  the start of the bank.
 - Nothing else moves.
 
 ## Launcher icon

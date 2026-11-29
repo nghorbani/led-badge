@@ -122,7 +122,7 @@ private class Shown(val project: Project, val budget: Budget, val banks: List<Bi
     val bank get() = project.banks[open]
 }
 
-private fun effectLine(mode: Int, speed: Int, name: String) = "$name · speed $speed"
+private fun effectLine(speed: Int, name: String) = "$name · speed $speed"
 
 private fun messageCount(mode: Int, messages: Int, frames: Int) = when {
     mode == BankMode.ANIMATION -> "$frames frames"
@@ -160,7 +160,7 @@ private fun TabsLayout(s: Shown) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("Bank 1", style = MaterialTheme.typography.titleLarge)
-                            Text(effectLine(s.bank.mode, s.bank.speed, modeName(s.bank.mode)), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(effectLine(s.bank.speed, modeName(s.bank.mode)), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         FilledTonalButton(onClick = {}) { Text("Effects") }
                     }
@@ -209,7 +209,7 @@ private fun ListLayout(s: Shown) {
                         }
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(effectLine(bank.mode, bank.speed, modeName(bank.mode)), style = MaterialTheme.typography.titleSmall)
+                            Text(effectLine(bank.speed, modeName(bank.mode)), style = MaterialTheme.typography.titleSmall)
                             val share = s.budget.byteColumns[i] * 100 / Budget.MAX_BYTE_COLUMNS
                             Text(
                                 "${messageCount(bank.mode, bank.messages.size, bank.frames.size)} · $share% of memory",
@@ -252,7 +252,7 @@ private fun MapLayout(s: Shown) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Bank 1", style = MaterialTheme.typography.titleLarge)
-                    Text(effectLine(s.bank.mode, s.bank.speed, modeName(s.bank.mode)), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(effectLine(s.bank.speed, modeName(s.bank.mode)), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 FilledTonalButton(onClick = {}) { Text("Effects") }
             }

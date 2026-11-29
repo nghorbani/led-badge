@@ -520,6 +520,23 @@ class StudioModelTest {
     }
 
     @Test
+    fun hintsKeepTheMessageAsTypedAndMarkOnlyWhenOffsetsMatch() {
+        val renderer = BankRenderer(TextLayout(BadgeAssets.load(), GlyphRasterizer.NONE))
+        // A newline and a no-break space become plain spaces in the layout, one for one.
+        val spaced = MessageHints.of("HI\n\u8A9E\u00A0:nosuch:", renderer.laid("HI\n\u8A9E\u00A0:nosuch:"))
+        assertEquals("HI\n\u8A9E\u00A0:nosuch:", spaced.text)
+        assertTrue(spaced.aligned)
+        assertEquals(listOf(MessageHints.Mark(3, 4, "\u8A9E")), spaced.fallbacks)
+        assertEquals(listOf(MessageHints.Mark(5, 13, "nosuch")), spaced.unknown)
+        // A decomposed accent is composed by the layout, so its offsets no longer match the field.
+        val decomposed = MessageHints.of("e\u0301 \u8A9E", renderer.laid("e\u0301 \u8A9E"))
+        assertEquals("e\u0301 \u8A9E", decomposed.text)
+        assertFalse(decomposed.aligned)
+        // The composed accent is named too: the badge font has no \u00E9.
+        assertEquals(listOf("\u00E9", "\u8A9E"), decomposed.fallbacks.map { it.text })
+    }
+
+    @Test
     fun typingDoesNotRewriteTheSavedBankEachTime() = runTest {
         var bankWrites = 0
         val session = object : StudioSession {

@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -56,6 +58,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -72,6 +75,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -139,7 +143,8 @@ fun StudioScreen(model: StudioModel, choices: List<EmojiChoice>, onUsbTest: () -
     // "Pick a badge emoji instead": the character is selected, so the next emoji bar tap replaces it.
     fun select(index: Int, mark: MessageHints.Mark) {
         val text = bank?.messages?.getOrNull(index) ?: return
-        fields[index] = TextFieldValue(text, TextRange(mark.start, mark.end))
+        // Offered only for hints whose offsets match this text (MessageHints.aligned); clamped all the same.
+        fields[index] = TextFieldValue(text, TextRange(mark.start.coerceIn(0, text.length), mark.end.coerceIn(0, text.length)))
         focused = index
         requesters[index]?.requestFocus()
     }
@@ -203,7 +208,7 @@ fun StudioScreen(model: StudioModel, choices: List<EmojiChoice>, onUsbTest: () -
                                     index = index,
                                     value = value,
                                     hidden = index in hidden,
-                                    marks = hint?.let { (it.fallbacks + it.unknown).map { mark -> mark.start until mark.end } }.orEmpty(),
+                                    marks = hint?.takeIf { it.aligned }?.let { (it.fallbacks + it.unknown).map { mark -> mark.start until mark.end } }.orEmpty(),
                                     requester = requester,
                                     onChange = { type(index, it) },
                                     onFocus = { focused = index },
@@ -274,6 +279,9 @@ private fun motionOf(bank: Bank): PreviewMotion = when {
     else -> PreviewMotion.Still
 }
 
+/** The badge drawing on the success sheet, for tests. */
+internal const val SENT_BADGE = "sentBadge"
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun imeVisible(): Boolean = WindowInsets.isImeVisible
@@ -310,7 +318,8 @@ private fun HintLines(hints: MessageHints, onPick: (MessageHints.Mark) -> Unit) 
         hints.fallbacks.firstOrNull()?.let { first ->
             val characters = hints.fallbacks.map { it.text }.distinct().joinToString(" ")
             Text(stringResource(R.string.hint_rough, characters), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = { onPick(first) }) { Text(stringResource(R.string.hint_pick)) }
+            // Selecting needs the hint's offsets to match the field.
+            if (hints.aligned) TextButton(onClick = { onPick(first) }) { Text(stringResource(R.string.hint_pick)) }
         }
     }
 }
@@ -507,9 +516,13 @@ private fun SendSheetView(sheet: SendSheet, onRetry: () -> Unit, onClose: () -> 
         skipPartiallyExpanded = true,
         confirmValueChange = { it != SheetValue.Hidden || current !is SendSheet.Sending },
     )
+    // The success moment plays once per send. The flag lives here, in the screen's saved state:
+    // the sheet's own window keeps none across a rotation. Any state but Sent ends that send.
+    var played by rememberSaveable { mutableStateOf(false) }
+    SideEffect { if (sheet != SendSheet.Sent) played = false }
     ModalBottomSheet(onDismissRequest = onClose, sheetState = sheetState) {
         Column(
-            Modifier.fillMaxWidth().padding(24.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp).semantics { liveRegion = LiveRegionMode.Polite },
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             when (sheet) {
@@ -525,16 +538,21 @@ private fun SendSheetView(sheet: SendSheet, onRetry: () -> Unit, onClose: () -> 
                 }
                 SendSheet.Sent -> {
                     val haptic = LocalHapticFeedback.current
-                    val rise = remember { Animatable(0f) }
+                    val rise = remember { Animatable(if (played) 1f else 0f) }
                     LaunchedEffect(Unit) {
-                        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-                        rise.animateTo(1f, tween(300, easing = EaseOut))
+                        if (!played) {
+                            played = true
+                            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                            rise.animateTo(1f, tween(300, easing = EaseOut))
+                        }
                     }
                     LedDotBar(1f)
                     Text(stringResource(R.string.sheet_sent), style = MaterialTheme.typography.headlineSmall)
                     BadgeDrawing(
                         Modifier
                             .align(Alignment.CenterHorizontally)
+                            .testTag(SENT_BADGE)
+                            .widthIn(max = 280.dp)
                             .fillMaxWidth(0.7f)
                             .aspectRatio(3f)
                             .graphicsLayer {
