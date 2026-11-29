@@ -113,16 +113,30 @@ class PixelEditorScreenTest {
     }
 
     @Test
-    fun aMissingOrTakenNameSaysWhyAndSavesNothing() {
-        start()
+    fun aMissingNameStopsSaveAndATakenOneIsLeftToTheLibrary() {
+        start(answer = SpriteNameProblem.TAKEN)
         stroke(from = 0, to = 0)
         tap("Save")
         rule.onNodeWithText("Give it a name.").assertExists()
+        assertNull(saved) // nothing to ask the library about
         rule.onNode(hasSetTextAction()).performTextInput("mug")
-        rule.onNodeWithText("There is a sprite called :mug: already.").assertExists()
+        rule.onNodeWithText("There is a sprite called :mug: already.").assertExists() // said as it is typed
         tap("Save")
-        assertNull(saved)
+        rule.waitUntil(5_000) { saved != null } // the library decides, and refuses
+        rule.onNodeWithText("There is a sprite called :mug: already.").assertExists()
         assertFalse(closed)
+    }
+
+    @Test
+    fun aSpriteSavedAlreadyUnderItsNameStillClosesOnSave() {
+        // A save whose answer a rotation hid: the restored editor finds its own name in use, and the
+        // library knows it is this very sprite.
+        start(taken = setOf("mug", "star"))
+        stroke(from = 0, to = 0)
+        rule.onNode(hasSetTextAction()).performTextInput("star")
+        tap("Save")
+        rule.waitUntil(5_000) { closed }
+        assertEquals("star", saved!!.first)
     }
 
     @Test
@@ -211,6 +225,7 @@ class PixelEditorScreenTest {
             down(1, Offset(cell * 8.5f, cell * 5.5f))
             moveTo(1, Offset(cell * 9.5f, cell * 6.5f))
             up(0)
+            moveTo(1, Offset(cell * 2.5f, cell * 0.5f)) // the finger left after the pinch draws nothing
             up(1)
         }
         rule.waitForIdle()

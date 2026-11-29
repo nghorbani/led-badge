@@ -648,9 +648,12 @@ private val FieldsSaver = Saver<SnapshotStateMap<Int, TextFieldValue>, ArrayList
         }
     },
     restore = { saved ->
-        mutableStateMapOf<Int, TextFieldValue>().apply {
-            saved.chunked(4).forEach { (index, text, start, end) -> put(index as Int, TextFieldValue(text as String, TextRange(start as Int, end as Int))) }
-        }
+        // Saved state that does not read as fields starts empty rather than failing the screen.
+        runCatching {
+            mutableStateMapOf<Int, TextFieldValue>().apply {
+                saved.chunked(4).forEach { (index, text, start, end) -> put(index as Int, TextFieldValue(text as String, TextRange(start as Int, end as Int))) }
+            }
+        }.getOrElse { mutableStateMapOf() }
     },
 )
 

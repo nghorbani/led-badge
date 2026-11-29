@@ -55,10 +55,10 @@ object SpriteLibraryJson {
     fun usable(entries: Map<String, List<String>>, builtIn: Set<String>): Map<String, Bitmap1> =
         entries.entries.mapNotNull { (name, rows) ->
             val width = rows.firstOrNull()?.length ?: 0
-            val fine = SpriteRules.nameProblem(name, builtIn) == null && rows.size == Bitmap1.HEIGHT &&
-                rows.all { row -> row.length == width && row.all { it == '#' || it == '.' } }
-            val image = if (fine) Bitmap1.fromRows(rows, width = width) else null
-            image?.takeIf(SpriteRules::fits)?.let { name to it }
+            // The width is checked before any image is made, so an overlong stored row costs nothing.
+            val fine = SpriteRules.nameProblem(name, builtIn) == null && width in 1..SpriteRules.MAX_WIDTH &&
+                rows.size == Bitmap1.HEIGHT && rows.all { row -> row.length == width && row.all { it == '#' || it == '.' } }
+            if (fine) name to Bitmap1.fromRows(rows, width = width) else null
         }.toMap()
 }
 

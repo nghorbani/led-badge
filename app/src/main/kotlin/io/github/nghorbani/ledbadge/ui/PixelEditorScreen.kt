@@ -111,7 +111,9 @@ fun PixelEditorScreen(
         tried = true
         refused = null
         failed = false
-        if (SpriteRules.nameProblem(name, taken) != null || saving) return
+        // Only the form of the name stops Save here. Whether it is taken is the library's call: it knows
+        // when the sprite under that name is this very drawing (a save whose answer a rotation hid).
+        if (SpriteRules.nameProblem(name, emptySet()) != null || saving) return
         saving = true
         scope.launch {
             try {

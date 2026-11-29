@@ -45,7 +45,9 @@ import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -631,6 +633,7 @@ class StudioScreenTest {
         val model = start(FakeBadge(SendResult.Sent(110, viaSetReport = false)), choices = listOf(mug), shown = shown, keyboard = false)
         val before = model.state.value.project!!.banks[0].messages
         rule.onNode(hasSetTextAction() and hasText("Message 3")).performClick() // the emoji bar's target
+        rule.onNode(hasSetTextAction() and hasText("Message 3")).performTextInputSelection(TextRange(3)) // after the third character
         rule.mainClock.advanceTimeBy(1_000)
         rule.runOnIdle { shown.value = false } // Draw: the pixel editor takes the screen
         rule.mainClock.advanceTimeBy(1_000)
@@ -642,8 +645,7 @@ class StudioScreenTest {
         waitFor { model.state.value.project!!.banks[0].messages != before }
         val after = model.state.value.project!!.banks[0].messages
         assertEquals(before[0], after[0]) // not the first message
-        assertEquals(before[2].length + mug.emoji!!.length, after[2].length)
-        assertTrue(mug.emoji in after[2])
+        assertEquals(before[2].substring(0, 3) + mug.emoji + before[2].substring(3), after[2]) // at the cursor
     }
 
     @Test
