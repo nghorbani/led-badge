@@ -1,5 +1,7 @@
 package io.github.nghorbani.ledbadge.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -8,10 +10,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -26,14 +30,11 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.nghorbani.ledbadge.core.Bitmap1
 import io.github.nghorbani.ledbadge.core.SpriteNameProblem
-import java.io.IOException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -41,6 +42,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withContext
 
 @RunWith(AndroidJUnit4::class)
 class PixelEditorScreenTest {
@@ -65,6 +71,9 @@ class PixelEditorScreenTest {
         answer: SpriteNameProblem? = null,
         onSave: (suspend (String, Bitmap1) -> SpriteNameProblem?)? = null,
         onClose: () -> Unit = { closed = true },
+        start: Bitmap1? = null,
+        startName: String = "",
+        nameFixed: Boolean = false,
     ) {
         MaterialTheme {
             InterceptPlatformTextInput({ _, _ -> awaitCancellation() }) {
@@ -75,6 +84,9 @@ class PixelEditorScreenTest {
                         answer
                     },
                     onClose = onClose,
+                    start = start,
+                    startName = startName,
+                    nameFixed = nameFixed,
                 )
             }
         }
@@ -88,9 +100,9 @@ class PixelEditorScreenTest {
     }
 
     /** One finger from cell [from] to cell [to] on the top row, in one jump, as a fast stroke. */
-    private fun stroke(from: Int, to: Int) {
+    private fun stroke(from: Int, to: Int, columns: Int = 11) {
         rule.onNodeWithTag(PIXEL_GRID).performTouchInput {
-            val cell = width / 11f // a new drawing is 11 columns wide
+            val cell = width / columns.toFloat() // a new drawing is 11 columns wide
             down(Offset(cell * (from + 0.5f), cell * 0.5f))
             moveTo(Offset(cell * (to + 0.5f), cell * 0.5f))
             up()
@@ -310,9 +322,112 @@ class PixelEditorScreenTest {
         restore.setContent { Editor(onSave = { _, _ -> awaitCancellation() }) }
         rule.onNode(hasSetTextAction()).performTextInput("star")
         tap("Save")
-        saveButton.assertIsNotEnabled() // the save is running
+        rule.onNode(hasText("Saving") and hasClickAction()).assertIsNotEnabled() // the save is running
         restore.emulateSavedInstanceStateRestore() // a rotation: the save goes with the old screen
         saveButton.assertIsEnabled()
         rule.onNodeWithText("Type it in a message as :star:").assertExists() // the name came back
+    }
+
+    private val dot = Bitmap1.fromRows(listOf("#.#.#", ".#.#."), top = 0, width = 5)
+
+    @Test
+    fun editingAnOwnSpriteStartsOnItsLightsAndKeepsItsName() {
+        rule.setContent { Editor(taken = setOf("mug", "my_dot"), start = dot, startName = "my_dot", nameFixed = true) }
+        rule.onNodeWithText("Edit :my_dot:").assertExists()
+        rule.onNodeWithText("The name stays :my_dot:. To use another, copy the sprite instead.").assertExists()
+        // Its own name is no reason to refuse: Save replaces the sprite under it.
+        stroke(from = 0, to = 0, columns = 5)
+        tap("Save")
+        rule.waitUntil(5_000) { closed }
+        val (name, image) = saved!!
+        assertEquals("my_dot", name)
+        assertEquals("..#.#", image.rows()[0]) // the stroke on the lit top-left cell darkened it
+        assertEquals(dot.rows().drop(1), image.rows().drop(1))
+    }
+
+    @Test
+    fun aCopyStartsOnTheOriginalWithAFreeNameAndAsksBeforeLosingChanges() {
+        rule.setContent { Editor(start = dot, startName = "dot_2") }
+        // Nothing changed yet: Close closes at once.
+        tap("Close")
+        assertTrue(closed)
+    }
+
+    @Test
+    fun aCopySavesTheOriginalLightsUnderTheSuggestedName() {
+        rule.setContent { Editor(start = dot, startName = "dot_2") }
+        stroke(from = 1, to = 1, columns = 5)
+        tap("Close")
+        rule.onNodeWithText("Leave without saving? The drawing is lost.").assertExists()
+        tap("Keep drawing")
+        tap("Save")
+        rule.waitUntil(5_000) { closed }
+        val (name, image) = saved!!
+        assertEquals("dot_2", name)
+        assertEquals("###.#", image.rows()[0])
+    }
+
+    @Test
+    fun whileASaveRunsTheDrawingCannotChange() {
+        val answer = CompletableDeferred<SpriteNameProblem?>()
+        val images = mutableListOf<Bitmap1>()
+        var calls by mutableIntStateOf(0)
+        rule.setContent {
+            Editor(onSave = { _, image ->
+                images += image
+                calls++
+                if (calls == 1) answer.await() else null
+            })
+        }
+        stroke(from = 0, to = 0)
+        rule.onNode(hasSetTextAction()).performTextInput("star")
+        tap("Save")
+        rule.waitUntil(5_000) { calls == 1 }
+        rule.onNode(hasText("Mirror") and hasClickAction()).assertIsNotEnabled()
+        rule.onNode(hasText("Undo") and hasClickAction()).assertIsNotEnabled()
+        stroke(from = 5, to = 5) // a tap on the grid while saving changes nothing
+        answer.complete(SpriteNameProblem.TAKEN)
+        rule.waitForIdle()
+        rule.onNode(hasText("Mirror") and hasClickAction()).assertIsEnabled()
+        tap("Save")
+        rule.waitUntil(5_000) { closed }
+        assertEquals(images[0], images[1])
+        assertEquals("#..........", images[1].rows()[0])
+    }
+
+    @Test
+    fun aDrawingFingerShowsTheCellsUnderItUntilItLifts() {
+        start()
+        rule.onNodeWithTag(PIXEL_LOUPE).assertDoesNotExist()
+        rule.onNodeWithTag(PIXEL_GRID).performTouchInput { down(Offset(width / 2f, height / 2f)) }
+        rule.waitForIdle()
+        rule.onNodeWithTag(PIXEL_LOUPE).assertExists()
+        rule.onNodeWithTag(PIXEL_GRID).performTouchInput { up() }
+        rule.waitForIdle()
+        rule.onNodeWithTag(PIXEL_LOUPE).assertDoesNotExist()
+        // Moving the grid draws nothing, so nothing is magnified.
+        tap("Move")
+        rule.onNodeWithTag(PIXEL_GRID).performTouchInput { down(Offset(width / 2f, height / 2f)) }
+        rule.waitForIdle()
+        rule.onNodeWithTag(PIXEL_LOUPE).assertDoesNotExist()
+        rule.onNodeWithTag(PIXEL_GRID).performTouchInput { up() }
+    }
+
+    @Test
+    fun onAScreenWiderThanTallTheToolsSitInARailBesideTheGrid() {
+        var wide by mutableStateOf(true)
+        rule.setContent {
+            Box(Modifier.requiredSize(if (wide) DpSize(900.dp, 400.dp) else DpSize(400.dp, 800.dp))) { Editor() }
+        }
+        val grid = rule.onNodeWithTag(PIXEL_GRID).getUnclippedBoundsInRoot()
+        val rail = rule.onNodeWithTag(PIXEL_RAIL).getUnclippedBoundsInRoot()
+        assertTrue(rail.left >= grid.right)
+        val mirror = rule.onNode(hasText("Mirror") and hasClickAction()).getUnclippedBoundsInRoot()
+        assertTrue(mirror.left >= rail.left)
+        wide = false
+        rule.waitForIdle()
+        rule.onNodeWithTag(PIXEL_RAIL).assertDoesNotExist()
+        val below = rule.onNode(hasText("Mirror") and hasClickAction()).getUnclippedBoundsInRoot()
+        assertTrue(below.top >= rule.onNodeWithTag(PIXEL_GRID).getUnclippedBoundsInRoot().bottom)
     }
 }

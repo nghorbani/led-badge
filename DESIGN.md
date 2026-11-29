@@ -57,7 +57,18 @@ into. A stroke that starts on a lit cell darkens, and a fast stroke fills the ce
 touches. The tools are words (Left, Mirror, Wider and so on), the same buttons as elsewhere, with
 Undo and Redo first. Clear, and leaving with changes, ask first. The name is the shortcode; it is
 typed in small letters with `_` for spaces and says what is wrong as you type. A saved sprite
-joins the emoji bar after the built-in ones and works as `:name:` at once.
+joins the emoji bar after the built-in ones and works as `:name:` at once. While a save runs, Save
+reads "Saving" and the grid and tools hold still, so the sprite saved is the one on screen. A finger
+drawing on the grid hides the light under it, so a magnified readout of the 5 x 5 cells around it
+sits just above the finger (below it near the top edge) until the finger lifts. On a screen wider
+than tall (landscape, 600 dp and up) the tools and the name sit in a 280 dp rail beside the grid.
+
+The Library (Studio menu) lists your own sprites first, then the badge emojis (each with the phone
+emoji that turns into it) and the other built-ins, each row with its lights and its shortcode. An
+own sprite opens in the editor with its name fixed; a built-in is copied first, under the first
+free `name_2`, `name_3`. Delete asks first and says how many projects use the sprite; its shortcodes
+then show as plain text with the unknown-shortcode hint. With no own sprites the section says "No
+sprites of your own yet" with "Draw one".
 
 ## Colour roles
 

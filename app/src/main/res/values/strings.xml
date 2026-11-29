@@ -169,4 +169,25 @@
     <string name="pixel_leave_question">Leave without saving? The drawing is lost.</string>
     <string name="leave">Leave</string>
     <string name="keep_drawing">Keep drawing</string>
+    <string name="library">Library</string>
+    <string name="library_badge_emojis">Badge emojis</string>
+    <string name="library_badge_emojis_about">A phone emoji in a message turns into these.</string>
+    <string name="library_built_in">Built-in sprites</string>
+    <string name="library_own">Your sprites</string>
+    <string name="library_own_empty">No sprites of your own yet</string>
+    <string name="draw_one">Draw one</string>
+    <string name="copy_to_edit">Copy to edit</string>
+    <string name="edit">Edit</string>
+    <string name="delete">Delete</string>
+    <string name="library_item">%1$s, %2$s</string>
+    <string name="edit_sprite">Edit :%1$s:</string>
+    <string name="sprite_name_fixed">The name stays :%1$s:. To use another, copy the sprite instead.</string>
+    <string name="sprite_delete_question">Delete :%1$s:?</string>
+    <string name="sprite_delete_unused">No project uses it.</string>
+    <plurals name="sprite_delete_used">
+        <item quantity="one">Used in %d project. Delete anyway? Its shortcode then shows as plain text.</item>
+        <item quantity="other">Used in %d projects. Delete anyway? Its shortcode then shows as plain text.</item>
+    </plurals>
+    <string name="saving">Saving</string>
+    <string name="pixel_loupe">Lights under your finger</string>
 </resources>

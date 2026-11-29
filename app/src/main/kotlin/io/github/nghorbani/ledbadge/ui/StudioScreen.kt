@@ -129,7 +129,8 @@ import kotlinx.coroutines.launch
 /**
  * The start screen: the badge memory as eight bank rows, the open bank unfolded with its preview
  * and messages, the badge-emoji bar and the send bar. [reducedMotion] reads the phone's "Remove
- * animations"; tests pass their own. [onDraw] opens the pixel editor for a new sprite.
+ * animations"; tests pass their own. [onDraw] opens the pixel editor for a new sprite and
+ * [onLibrary] the sprite library.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -139,6 +140,7 @@ fun StudioScreen(
     onUsbTest: () -> Unit,
     reducedMotion: () -> Boolean = systemReducedMotion(),
     onDraw: () -> Unit = {},
+    onLibrary: () -> Unit = {},
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     // The open bank's preview runs unless "Remove animations" is on; a pause holds across banks.
@@ -221,6 +223,7 @@ fun StudioScreen(
                 onNew = { index -> scope.launch { model.newFromPreset(index) } },
                 onArrange = { arrangeOpen = true },
                 onUsbTest = onUsbTest,
+                onLibrary = onLibrary,
             )
         },
         bottomBar = {
@@ -452,7 +455,7 @@ private data class Underlined(val marks: List<IntRange>) : VisualTransformation 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun StudioTopBar(state: StudioState, onSwitch: (String) -> Unit, onNew: (Int) -> Unit, onArrange: () -> Unit, onUsbTest: () -> Unit) {
+private fun StudioTopBar(state: StudioState, onSwitch: (String) -> Unit, onNew: (Int) -> Unit, onArrange: () -> Unit, onUsbTest: () -> Unit, onLibrary: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     TopAppBar(
@@ -477,6 +480,7 @@ private fun StudioTopBar(state: StudioState, onSwitch: (String) -> Unit, onNew: 
                 val label = stringResource(R.string.more)
                 TextButton(onClick = { more = true }, modifier = Modifier.semantics { contentDescription = label }) { Text("⋮") }
                 DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.library)) }, onClick = { more = false; onLibrary() })
                     DropdownMenuItem(text = { Text(stringResource(R.string.usb_test)) }, onClick = { more = false; onUsbTest() })
                 }
             }
@@ -684,7 +688,7 @@ private fun EmojiBar(choices: List<EmojiChoice>, onPick: (String) -> Unit, onDra
 
 /** A badge drawing as small square lights on the dark panel. */
 @Composable
-private fun PixelArt(bitmap: Bitmap1, modifier: Modifier) {
+internal fun PixelArt(bitmap: Bitmap1, modifier: Modifier) {
     Canvas(modifier.background(Color(0xFF111111), RoundedCornerShape(4.dp))) {
         val pitch = minOf(size.width / bitmap.width.coerceAtLeast(1), size.height / Bitmap1.HEIGHT)
         val left = (size.width - pitch * bitmap.width) / 2
