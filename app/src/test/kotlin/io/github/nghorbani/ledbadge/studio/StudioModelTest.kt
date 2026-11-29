@@ -29,7 +29,8 @@ import org.junit.Test
 
 class StudioModelTest {
     private val dir: File = Files.createTempDirectory("studio").toFile()
-    private val compiler = ProjectCompiler(BankRenderer(TextLayout(BadgeAssets.load(), GlyphRasterizer.NONE)))
+    private val renderer = BankRenderer(TextLayout(BadgeAssets.load(), GlyphRasterizer.NONE))
+    private val compiler = ProjectCompiler(renderer)
     private val presets = listOf(BadgeAssets.preset("A"), BadgeAssets.preset("B"))
 
     @After
@@ -71,6 +72,7 @@ class StudioModelTest {
         store = store,
         presets = presets,
         compiler = compiler,
+        renderer = renderer,
         ledger = SendLedger(lastSent, clock = { 1000 }),
         sender = badge,
         connected = { badge.connected },
@@ -90,6 +92,10 @@ class StudioModelTest {
         assertEquals(0, s.bank)
         assertTrue(s.compiled is Compiled.Ready)
         assertEquals(ContentState.ChangesNotSent, s.bar?.content)
+        assertEquals(renderer.render(s.project!!.banks[0]), s.preview)
+        studio.selectBank(4)
+        runCurrent()
+        assertEquals(renderer.render(s.project.banks[4]), studio.state.value.preview)
     }
 
     @Test

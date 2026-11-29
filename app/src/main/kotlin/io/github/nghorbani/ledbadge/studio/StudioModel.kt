@@ -1,7 +1,9 @@
 package io.github.nghorbani.ledbadge.studio
 
 import io.github.nghorbani.ledbadge.core.Bank
+import io.github.nghorbani.ledbadge.core.BankRenderer
 import io.github.nghorbani.ledbadge.core.BadgeLimits
+import io.github.nghorbani.ledbadge.core.Bitmap1
 import io.github.nghorbani.ledbadge.core.Compiled
 import io.github.nghorbani.ledbadge.core.Project
 import io.github.nghorbani.ledbadge.core.ProjectCompiler
@@ -52,6 +54,8 @@ data class StudioState(
     val project: Project? = null,
     val bank: Int = 0,
     val compiled: Compiled? = null,
+    /** The open bank as the badge draws it, one pixel per light; null while it renders or when over the memory. */
+    val preview: Bitmap1? = null,
     val bar: SendBar? = null,
     val sheet: SendSheet? = null,
     val offer: Offer? = null,
@@ -69,6 +73,7 @@ class StudioModel(
     private val store: ProjectStore,
     private val presets: List<Project>,
     private val compiler: ProjectCompiler,
+    private val renderer: BankRenderer,
     private val ledger: SendLedger,
     private val sender: BadgeSender,
     private val connected: () -> Boolean,
@@ -112,6 +117,7 @@ class StudioModel(
         if (bank !in 0 until BadgeLimits.BANKS) return
         session.bank = bank
         _state.update { it.copy(bank = bank) }
+        _state.value.project?.let(::compile)
     }
 
     /** Sets message [index] of the open bank; [index] one past the end adds a message. */
@@ -189,11 +195,15 @@ class StudioModel(
         compile(edited)
     }
 
+    /** Compiles [project] and renders the open bank off the main thread; a newer call cancels this one. */
     private fun compile(project: Project) {
         compileJob?.cancel()
+        val bank = _state.value.bank
         compileJob = scope.launch {
-            val compiled = withContext(compileDispatcher) { compiler.compile(project, clock()) }
-            _state.update { it.copy(compiled = compiled) }
+            val (compiled, preview) = withContext(compileDispatcher) {
+                compiler.compile(project, clock()) to renderer.render(project.banks[bank])
+            }
+            _state.update { it.copy(compiled = compiled, preview = preview) }
             refreshBar()
         }
     }
