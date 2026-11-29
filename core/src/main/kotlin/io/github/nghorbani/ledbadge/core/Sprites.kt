@@ -25,7 +25,25 @@ object SpriteRules {
     }
 
     fun fits(image: Bitmap1): Boolean = image.width in 1..MAX_WIDTH
+
+    /**
+     * [base] when no sprite has it, else the first of `base_2`, `base_3`, ... that is free, with
+     * [base] cut so the name stays within [MAX_NAME] characters.
+     */
+    fun freeName(base: String, taken: Set<String>): String {
+        if (base !in taken && base.length <= MAX_NAME) return base
+        return generateSequence(2) { it + 1 }
+            .map { n -> "_$n".let { suffix -> base.take(MAX_NAME - suffix.length) + suffix } }
+            .first { it !in taken }
+    }
 }
+
+/**
+ * Whether a message of [project] shows the sprite [name] through its `:name:` shortcode, read the way
+ * the badge's text is laid out (so `::name::` counts and `:name_2:` does not).
+ */
+fun TextLayout.showsSprite(project: Project, name: String): Boolean =
+    project.banks.any { bank -> bank.messages.any { message -> layout(message).items.any { it is LaidItem.Sprite && it.name == name } } }
 
 /** The own-sprite library file: `{"version": 1, "sprites": {"name": {"rows": ["#..", ...]}}}`. */
 object SpriteLibraryJson {

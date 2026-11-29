@@ -66,6 +66,14 @@ class AppGraph(app: Application) {
     suspend fun addSprite(name: String, image: Bitmap1): SpriteNameProblem? =
         library.add(name, image).also { if (it == null) loadOwnSprites() }
 
+    /** Gives the own sprite [name] new lights and draws with them: false when no own sprite has the name. */
+    suspend fun replaceSprite(name: String, image: Bitmap1): Boolean =
+        library.replace(name, image).also { if (it) loadOwnSprites() }
+
+    /** Removes the own sprite [name]; its shortcodes show as plain text from now on. False when there is none. */
+    suspend fun deleteSprite(name: String): Boolean =
+        library.delete(name).also { if (it) loadOwnSprites() }
+
     val store = ProjectStore(File(app.filesDir, "projects"))
     val ledger = SendLedger(PrefsLastSentStore(prefs))
     val updates = UpdateChecker(GitHubReleaseSource(versionName), PrefsUpdateStateStore(prefs), versionName, scope)

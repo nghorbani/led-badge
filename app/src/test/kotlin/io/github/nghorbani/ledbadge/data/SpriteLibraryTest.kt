@@ -62,6 +62,48 @@ class SpriteLibraryTest {
     }
 
     @Test
+    fun anEditedSpriteKeepsItsNameAndPlace() = runBlocking {
+        val lib = library()
+        val dot = Bitmap1.fromRows(listOf("#"))
+        lib.add("star", star)
+        lib.add("dot", dot)
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { lib.replace("star", Bitmap1(257)) } }
+        val wider = Bitmap1.fromRows(listOf("#######"))
+        assertTrue(lib.replace("star", wider))
+        assertEquals(listOf("star", "dot"), lib.load().keys.toList())
+        assertEquals(wider, lib.load()["star"])
+        // Only an own sprite can be edited: a built-in or a name nobody has is refused and nothing is written.
+        val written = file.readText()
+        assertFalse(lib.replace("mug", dot))
+        assertFalse(lib.replace("moon", dot))
+        assertEquals(written, file.readText())
+    }
+
+    @Test
+    fun aDeletedSpriteIsGoneAndTheOthersStay() = runBlocking {
+        val lib = library()
+        val dot = Bitmap1.fromRows(listOf("#"))
+        lib.add("star", star)
+        lib.add("dot", dot)
+        assertTrue(lib.delete("star"))
+        assertEquals(mapOf("dot" to dot), lib.load())
+        assertFalse(lib.delete("star"))
+        assertFalse(lib.delete("mug"))
+        // The name is free again.
+        assertNull(lib.add("star", star))
+    }
+
+    @Test
+    fun editAndDeleteLeaveAFileThatIsNotALibraryAlone() = runBlocking {
+        file.writeText("{ not a library")
+        val lib = library()
+        assertFalse(lib.replace("star", star))
+        assertFalse(lib.delete("star"))
+        assertEquals("{ not a library", file.readText())
+        assertFalse(File(dir, "library.broken.json").exists())
+    }
+
+    @Test
     fun aSpriteOutsideTheWidthRulesIsRefused() {
         assertThrows(IllegalArgumentException::class.java) { runBlocking { library().add("wide", Bitmap1(257)) } }
     }

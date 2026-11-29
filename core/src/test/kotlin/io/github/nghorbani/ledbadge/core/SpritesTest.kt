@@ -1,6 +1,7 @@
 package io.github.nghorbani.ledbadge.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -73,6 +74,30 @@ class SpritesTest {
         val laid = TextLayout(BadgeAssets.load().withOwnSprites(mapOf(name to heart)), GlyphRasterizer.NONE).layout("HI :$name:")
         assertTrue(laid.unknownShortcodes.isEmpty())
         assertTrue(laid.items.last() is LaidItem.Sprite)
+    }
+
+    @Test
+    fun aCopyGetsTheFirstFreeNumberedNameWithinTheLimit() {
+        assertEquals("moon", SpriteRules.freeName("moon", emptySet()))
+        assertEquals("heart_2", SpriteRules.freeName("heart", setOf("heart")))
+        assertEquals("heart_3", SpriteRules.freeName("heart", setOf("heart", "heart_2")))
+        val long = "a".repeat(SpriteRules.MAX_NAME)
+        assertEquals("a".repeat(30) + "_2", SpriteRules.freeName(long, setOf(long)))
+        val taken = (2..9).map { "a".repeat(30) + "_$it" }.toSet() + long
+        assertEquals("a".repeat(29) + "_10", SpriteRules.freeName(long, taken))
+    }
+
+    @Test
+    fun aProjectUsesASpriteWhenAMessageShowsItsShortcode() {
+        val layout = TextLayout(BadgeAssets.load().withOwnSprites(mapOf("star" to heart, "star_2" to heart)), GlyphRasterizer.NONE)
+        fun project(vararg messages: String, bank: Int = 0) =
+            Project(name = "p", banks = List(BadgeLimits.BANKS) { if (it == bank) Bank(messages = messages.toList()) else Bank() })
+        assertTrue(layout.showsSprite(project("HI :star:"), "star"))
+        assertTrue(layout.showsSprite(project("a::star::b"), "star"))
+        assertTrue(layout.showsSprite(project("no", ":mug::star:", bank = 7), "star"))
+        assertFalse(layout.showsSprite(project(":star_2: :stars: star :STAR:"), "star"))
+        assertFalse(layout.showsSprite(project("TIME: 10:30"), "star"))
+        assertFalse(layout.showsSprite(project("HI :star:"), "moon"))
     }
 
     private fun json(rows: List<String>) = rows.joinToString(",", "[", "]") { "\"$it\"" }

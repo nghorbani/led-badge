@@ -54,6 +54,27 @@ class SpriteLibrary(private val file: File, private val builtIn: Set<String>) {
     }
 
     /**
+     * Gives the own sprite [name] the lights of [image]; it keeps its name and its place. False when no
+     * own sprite has the name (a built-in, or none at all) and when the file is not a library: then
+     * nothing is written. Throws like [add].
+     */
+    suspend fun replace(name: String, image: Bitmap1): Boolean {
+        require(SpriteRules.fits(image)) { "a sprite is 1 to ${SpriteRules.MAX_WIDTH} columns wide, got ${image.width}" }
+        return edit(name) { entries -> entries + (name to image.rows()) }
+    }
+
+    /** Removes the own sprite [name]: false when there is none (and when the file is not a library). */
+    suspend fun delete(name: String): Boolean = edit(name) { entries -> entries - name }
+
+    /** Writes [change] of the stored entries when an own sprite [name] is among them; a file that is not a library is left as it is. */
+    private suspend fun edit(name: String, change: (Map<String, List<String>>) -> Map<String, List<String>>): Boolean = io {
+        val entries = stored()
+        if (entries == null || name in builtIn || name !in entries) return@io false
+        AtomicFiles.write(file, SpriteLibraryJson.encodeStored(change(entries)).toByteArray())
+        true
+    }
+
+    /**
      * Every entry on disk, usable or not; empty when there is no file, null when it is not a library.
      * A failed read throws, so a file that is fine is never moved aside.
      */

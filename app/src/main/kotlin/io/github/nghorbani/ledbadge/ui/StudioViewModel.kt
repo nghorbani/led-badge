@@ -6,9 +6,12 @@ import androidx.lifecycle.viewModelScope
 import io.github.nghorbani.ledbadge.BadgeStudioApp
 import io.github.nghorbani.ledbadge.core.BadgeAssets
 import io.github.nghorbani.ledbadge.core.Bitmap1
+import io.github.nghorbani.ledbadge.core.GlyphRasterizer
 import io.github.nghorbani.ledbadge.core.SpriteNameProblem
+import io.github.nghorbani.ledbadge.core.TextLayout
 import io.github.nghorbani.ledbadge.studio.BadgeSender
 import io.github.nghorbani.ledbadge.studio.StudioModel
+import io.github.nghorbani.ledbadge.studio.countSpriteUses
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,6 +53,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     /** The badge drawings for the emoji bar, filled once the assets are loaded. */
     val emojiChoices = MutableStateFlow<List<EmojiChoice>>(emptyList())
 
+    /** The drawings the library screen lists, filled with the emoji bar. */
+    val library = MutableStateFlow(LibraryContents.EMPTY)
+
     /** One change to the drawings at a time: a sprite saved during the first load lands after it. */
     private val drawings = Mutex()
 
@@ -57,12 +63,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             // The font, drawings and presets load off the main thread before the first compile.
             drawings.withLock {
-                emojiChoices.value = withContext(Dispatchers.Default) {
+                withContext(Dispatchers.Default) {
                     graph.loadOwnSprites()
                     graph.compiler
                     graph.presets
-                    EmojiChoice.all(graph.assets)
                 }
+                showDrawings()
             }
             model.open()
             model.checkForUpdate()
@@ -72,21 +78,59 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     /** Every sprite name in use, built-in and own; a new sprite needs another. */
     val spriteNames: Set<String> get() = graph.assets.sprites.keys
 
+    /** The lights of the sprite [name], built-in or own, or null when there is none. */
+    fun sprite(name: String): Bitmap1? = graph.assets.sprites[name]
+
     /**
      * Adds a sprite drawn in the pixel editor: null when added, else why the name cannot be used. The
      * emoji bar shows it and the open project is drawn again, so a shortcode already typed lights up.
      * Once started it runs to the end even when the editor goes (a rotation): a sprite on disk is
      * always in the bar too.
      */
-    suspend fun addSprite(name: String, image: Bitmap1): SpriteNameProblem? = withContext(NonCancellable) {
-        drawings.withLock {
-            val problem = graph.addSprite(name, image)
-            if (problem == null) {
-                emojiChoices.value = withContext(Dispatchers.Default) { EmojiChoice.all(graph.assets) }
-                model.redraw()
-            }
-            problem
+    suspend fun addSprite(name: String, image: Bitmap1): SpriteNameProblem? = changeDrawings {
+        graph.addSprite(name, image).also { if (it == null) redraw() }
+    }
+
+    /**
+     * Saves new lights for the own sprite [name] (the editor opened on it from the library); its name
+     * stays. Throws when no own sprite has the name any more, which the editor shows as a failed save.
+     */
+    suspend fun replaceSprite(name: String, image: Bitmap1): SpriteNameProblem? = changeDrawings {
+        check(graph.replaceSprite(name, image)) { "no own sprite :$name:" }
+        redraw()
+        null
+    }
+
+    /** Removes the own sprite [name]; its shortcodes in messages show as plain text with the unknown-shortcode hint. */
+    suspend fun deleteSprite(name: String) {
+        changeDrawings { if (graph.deleteSprite(name)) redraw() }
+    }
+
+    /**
+     * How many projects show the sprite [name]. The open project's latest edit is saved first, so a
+     * shortcode typed a moment ago counts.
+     */
+    suspend fun spriteUses(name: String): Int {
+        model.flush()
+        return withContext(Dispatchers.Default) {
+            countSpriteUses(graph.store, TextLayout(graph.assets, GlyphRasterizer.NONE), name)
         }
+    }
+
+    /** A change to the drawings runs to its end even when the screen that asked for it goes, one at a time. */
+    private suspend fun <T> changeDrawings(change: suspend () -> T): T = withContext(NonCancellable) { drawings.withLock { change() } }
+
+    private suspend fun redraw() {
+        showDrawings()
+        model.redraw()
+    }
+
+    private suspend fun showDrawings() {
+        val (choices, contents) = withContext(Dispatchers.Default) {
+            EmojiChoice.all(graph.assets) to LibraryContents.of(graph.assets, graph.builtIn.sprites.keys)
+        }
+        emojiChoices.value = choices
+        library.value = contents
     }
 
     /** The app came to the front: the badge may have been plugged in, and a check may be due. */
