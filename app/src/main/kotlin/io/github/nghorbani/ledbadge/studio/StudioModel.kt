@@ -105,6 +105,9 @@ class StudioModel(
     /** The project the current [StudioState.compiled] was made from; a send uses only that. */
     private var compiledFor: Project? = null
 
+    /** Send was pressed while the project on screen was still compiling; it goes out once that compile lands. */
+    private var sendQueued = false
+
     /** Copies the presets in on the first start and opens the saved project and bank. */
     suspend fun open() {
         val projects = try {
@@ -126,7 +129,10 @@ class StudioModel(
     suspend fun switchTo(id: String) {
         if (id == _state.value.projectId || !mayLeave()) return
         val project = store.load(id) ?: return
-        show(store.list(), id, project, bank = 0)
+        val projects = store.list()
+        // A send may have started while the save and the reads ran; its project stays open.
+        if (sending()) return
+        show(projects, id, project, bank = 0)
     }
 
     /** A new project from preset [index] (0 is Party A), opened on bank 1; a failed write shows the warning. */
@@ -138,12 +144,21 @@ class StudioModel(
             _state.update { it.copy(saveFailed = true) }
             return
         }
-        show(store.list(), id, store.load(id), bank = 0)
+        val project = store.load(id)
+        val projects = store.list()
+        // A send that started meanwhile keeps its project open; the new one waits in the list.
+        if (sending()) {
+            _state.update { it.copy(projects = projects) }
+            return
+        }
+        show(projects, id, project, bank = 0)
     }
+
+    private fun sending() = _state.value.sheet is SendSheet.Sending
 
     /** True when no send runs and every pending edit is saved; a failing save sets the warning again. */
     private suspend fun mayLeave(): Boolean {
-        if (_state.value.sheet is SendSheet.Sending) return false
+        if (sending()) return false
         _state.update { it.copy(saveFailed = false) }
         autosaver.flush()
         return !_state.value.saveFailed
@@ -175,9 +190,14 @@ class StudioModel(
 
     fun send() {
         val current = _state.value
+        if (sending() || current.project == null) return
+        // Only a compile of exactly what is on screen goes out; while a newer edit compiles, the press waits for it.
+        if (compiledFor !== current.project) {
+            sendQueued = true
+            return
+        }
         val ready = current.compiled as? Compiled.Ready ?: return
-        // Only a compile of exactly what is on screen goes out; a newer edit's compile may still run.
-        if (current.sheet is SendSheet.Sending || current.bar?.canSend != true || compiledFor !== current.project) return
+        if (current.bar?.canSend != true) return
         val ticket = ledger.begin(ready)
         _state.update { it.copy(sheet = SendSheet.Sending(0, 0)) }
         refreshBar()
@@ -201,7 +221,7 @@ class StudioModel(
     }
 
     fun closeSheet() {
-        if (_state.value.sheet is SendSheet.Sending) return
+        if (sending()) return
         _state.update { it.copy(sheet = null) }
     }
 
@@ -218,6 +238,7 @@ class StudioModel(
         session.projectId = id
         session.bank = bank
         compiledFor = null
+        sendQueued = false
         // A finished send sheet belongs to the project it sent; it goes with it.
         _state.update { it.copy(projects = projects, projectId = id, project = project, bank = bank, compiled = null, bar = null, sheet = null) }
         project?.let(::compile)
@@ -245,6 +266,10 @@ class StudioModel(
             compiledFor = project
             _state.update { it.copy(compiled = compiled, preview = preview) }
             refreshBar()
+            if (sendQueued) {
+                sendQueued = false
+                send()
+            }
         }
     }
 

@@ -25,10 +25,13 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.time.LocalDateTime
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -86,6 +89,29 @@ class StudioModelTest {
         }
     }
 
+    /** Runs compiles only when the test calls [release], so one can still be running when a switch lands. */
+    private class HeldDispatcher : CoroutineDispatcher() {
+        private val held = ArrayDeque<Runnable>()
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            held += block
+        }
+
+        fun release() {
+            while (held.isNotEmpty()) held.removeFirst().run()
+        }
+    }
+
+    /** Saves through [store] once [gate] opens, so a switch can be caught while it saves. */
+    private class GatedSink(val store: ProjectStore) : ProjectSink {
+        val gate = CompletableDeferred<Unit>()
+
+        override suspend fun save(id: String, project: Project, revision: Long): Boolean {
+            gate.await()
+            return store.save(id, project, revision)
+        }
+    }
+
     private fun TestScope.model(
         session: StudioSession = MemorySession(),
         badge: FakeBadge = FakeBadge(),
@@ -96,6 +122,7 @@ class StudioModelTest {
         ledger: SendLedger = SendLedger(lastSent, clock = { 1000 }),
         updates: UpdateChecker? = null,
         scope: CoroutineScope = backgroundScope,
+        compileDispatcher: CoroutineDispatcher = StandardTestDispatcher(testScheduler),
     ) = StudioModel(
         scope = scope,
         store = store,
@@ -109,7 +136,7 @@ class StudioModelTest {
         session = session,
         updates = updates,
         clock = { LocalDateTime.of(2026, 11, 29, 10, 0) },
-        compileDispatcher = StandardTestDispatcher(testScheduler),
+        compileDispatcher = compileDispatcher,
     )
 
     @Test
@@ -235,13 +262,82 @@ class StudioModelTest {
         studio.open()
         runCurrent()
         studio.setMessage(0, "JUST TYPED")
-        studio.send() // the compile of "JUST TYPED" has not run yet
-        runCurrent()
+        studio.send() // the compile of "JUST TYPED" has not run yet: the press waits for it
         assertTrue(badge.sent.isEmpty())
-        studio.send()
         runCurrent()
         assertEquals(1, badge.sent.size)
         assertTrue(badge.sent[0].contentEquals((studio.state.value.compiled as Compiled.Ready).buffer))
+        assertTrue(studio.state.value.sheet is SendSheet.Sending)
+    }
+
+    @Test
+    fun aSendWaitingForItsCompileIsDroppedWhenAnotherProjectOpens() = runTest {
+        val badge = FakeBadge()
+        val compiles = HeldDispatcher()
+        val studio = model(badge = badge, compileDispatcher = compiles)
+
+        fun landCompiles() {
+            runCurrent()
+            compiles.release()
+            runCurrent()
+        }
+        studio.open()
+        landCompiles()
+        studio.setMessage(0, "JUST TYPED")
+        studio.send() // waits for the compile of "JUST TYPED"
+        val other = studio.state.value.projects[1].id
+        studio.switchTo(other) // opens before that compile lands
+        landCompiles()
+        assertEquals(other, studio.state.value.projectId)
+        assertTrue(studio.state.value.compiled is Compiled.Ready)
+        assertTrue(badge.sent.isEmpty()) // the press was for the other project
+        assertNull(studio.state.value.sheet)
+    }
+
+    @Test
+    fun aSendStartedWhileASwitchSavesKeepsItsProjectOpen() = runTest {
+        val store = ProjectStore(dir)
+        val sink = GatedSink(store)
+        val badge = FakeBadge()
+        val studio = model(store = store, sink = sink, badge = badge)
+        studio.open()
+        runCurrent()
+        val first = studio.state.value.projectId!!
+        studio.setMessage(0, "SLOW SAVE")
+        runCurrent()
+        val switching = launch { studio.switchTo(studio.state.value.projects[1].id) }
+        runCurrent() // the switch now waits for the save
+        studio.send()
+        runCurrent()
+        sink.gate.complete(Unit)
+        switching.join()
+        assertEquals(first, studio.state.value.projectId)
+        assertTrue(studio.state.value.sheet is SendSheet.Sending)
+        badge.gate.complete(Unit)
+        runCurrent()
+        assertEquals(SendSheet.Sent, studio.state.value.sheet)
+    }
+
+    @Test
+    fun aSendStartedWhileANewProjectIsMadeKeepsItsProjectOpen() = runTest {
+        val store = ProjectStore(dir)
+        val sink = GatedSink(store)
+        val badge = FakeBadge()
+        val studio = model(store = store, sink = sink, badge = badge)
+        studio.open()
+        runCurrent()
+        val first = studio.state.value.projectId!!
+        studio.setMessage(0, "SLOW SAVE")
+        runCurrent()
+        val making = launch { studio.newFromPreset(1) }
+        runCurrent()
+        studio.send()
+        runCurrent()
+        sink.gate.complete(Unit)
+        making.join()
+        assertEquals(first, studio.state.value.projectId)
+        assertTrue(studio.state.value.sheet is SendSheet.Sending)
+        assertEquals(3, studio.state.value.projects.size) // the new project is there to pick later
     }
 
     @Test
