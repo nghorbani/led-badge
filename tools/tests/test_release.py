@@ -13,7 +13,9 @@ def test_version_code(version, code):
     assert release.version_code(version) == code
 
 
-@pytest.mark.parametrize("bad", ["0.1", "v0.1.2", "0.1.2-rc1", "0.1.100", "a.b.c"])
+@pytest.mark.parametrize(
+    "bad", ["0.1", "v0.1.2", "0.1.2-rc1", "0.1.100", "a.b.c", "0.02.0", "01.2.3", "1.2.03"]
+)
 def test_only_plain_major_minor_patch_versions(bad):
     with pytest.raises(ValueError):
         release.parse_version(bad)

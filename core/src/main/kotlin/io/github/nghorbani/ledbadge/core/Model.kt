@@ -50,9 +50,10 @@ data class Project(
 ) {
     /**
      * The first rule this project breaks, as text for the user, or null when it can be drawn:
-     * eight banks, a brightness the badge has, and a known mode and speed in every bank. Whether it
-     * fits in the badge's memory is the budget's call, not this check's. A file can hold anything,
-     * so whatever reads one checks this before using the project.
+     * eight banks, a brightness the badge has, a known mode and speed in every bank, and no message
+     * longer than the editor allows. Whether it fits in the badge's memory is the budget's call,
+     * not this check's. A file can hold anything, so whatever reads one checks this before using
+     * the project.
      */
     fun firstProblem(): String? {
         if (banks.size != BadgeLimits.BANKS) return "a project has ${BadgeLimits.BANKS} banks, got ${banks.size}"
@@ -60,6 +61,12 @@ data class Project(
         banks.forEachIndexed { i, bank ->
             if (bank.mode !in BankMode.ALL) return "bank ${i + 1}: mode must be 0..8, got ${bank.mode}"
             if (bank.speed !in BadgeLimits.SPEEDS) return "bank ${i + 1}: speed must be 1..8, got ${bank.speed}"
+            bank.messages.forEachIndexed { m, text ->
+                val length = text.codePointCount(0, text.length)
+                if (length > BadgeLimits.MESSAGE_CODE_POINTS) {
+                    return "bank ${i + 1}, message ${m + 1}: at most ${BadgeLimits.MESSAGE_CODE_POINTS} characters, got $length"
+                }
+            }
         }
         return null
     }
@@ -90,6 +97,9 @@ object BadgeLimits {
 
     /** Blank columns between two messages of a scrolling bank. */
     const val SCROLL_GAP = 18
+
+    /** The longest message, in code points; the editor cuts there and a file over it is refused. */
+    const val MESSAGE_CODE_POINTS = 1000
 
     /** 8 px per byte-column; (8192 - 64) / 11 rows = 738 byte-columns for all banks together. */
     const val MAX_BYTE_COLUMNS = (BadgeProtocol.MAX_BYTES - HEADER_BYTES) / ROWS

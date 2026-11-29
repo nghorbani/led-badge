@@ -30,10 +30,12 @@ class UpdateCheckerTest {
 
     @Test
     fun onlyPlainThreePartTagsAreAccepted() {
-        for (bad in listOf("v1.2", "v1.2.3-beta", "v1.2.3+7", "latest", "v1..3", "", "v1.2.3.4", "va.b.c")) {
+        for (bad in listOf("v1.2", "v1.2.3-beta", "v1.2.3+7", "latest", "v1..3", "", "v1.2.3.4", "va.b.c", "v0.02.0", "v01.2.3", "v1.2.03")) {
             assertNull(bad, Version.parseTag(bad))
         }
         assertEquals(Version(1, 2, 3), Version.parseTag("v1.2.3"))
+        assertEquals(Version(0, 10, 0), Version.parseTag("v0.10.0"))
+        assertNull(Version.parse("0.01.5"))
     }
 
     @Test
@@ -173,7 +175,7 @@ class UpdateCheckerTest {
     }
 
     @Test
-    fun aCancelledCheckEndsCancelledAndRecordsNoAttempt() = runTest {
+    fun aCancelledCheckEndsCancelledAndCountsAsTheDaysAttempt() = runTest {
         val state = FakeState()
         val source = FakeSource(open = false) { HttpReply(200, emptyMap(), release("v0.2.0")) }
         val checker = UpdateChecker(source, state, installed = "0.1.4", clock = { 7 * day })
@@ -182,8 +184,10 @@ class UpdateCheckerTest {
         leader.cancel()
         runCurrent()
         assertTrue(leader.isCancelled)
-        assertNull(state.schedule.lastAttempt)
+        // The request may have reached GitHub, so it counts: the next trigger waits a day.
+        assertEquals(7 * day, state.schedule.lastAttempt)
         source.gate.complete(Unit)
-        assertEquals("0.2.0", checker.checkIfDue()?.version)
+        assertNull(checker.checkIfDue())
+        assertEquals(1, source.calls)
     }
 }

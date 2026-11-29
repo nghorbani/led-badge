@@ -19,7 +19,8 @@ data class Version(val major: Int, val minor: Int, val patch: Int) : Comparable<
     override fun toString() = "$major.$minor.$patch"
 
     companion object {
-        private val PLAIN = Regex("""(\d{1,6})\.(\d{1,6})\.(\d{1,6})""")
+        /** No leading zeros, as `tools/release.py` publishes, so a parsed version prints back as its tag. */
+        private val PLAIN = Regex("""(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})""")
 
         /** The installed versionName, with or without a leading `v`. */
         fun parse(text: String): Version? = PLAIN.matchEntire(text.removePrefix("v"))?.let(::of)
@@ -111,9 +112,10 @@ object Releases {
 
 /**
  * The once-a-day update check. Triggers that arrive while a check runs wait for that check and
- * get its result, so at most one request is in flight. When the running check is cancelled (the
- * screen that started it went away), a waiting trigger runs the check itself. Any failure shows
- * nothing and is retried when the next check is due.
+ * get its result, so at most one request is in flight. The attempt is recorded before the request
+ * goes out, so a check that is cancelled (the screen that started it went away) still counts as
+ * the day's attempt; a trigger that was waiting on it runs one check itself, and later triggers
+ * wait for the next day. Any failure shows nothing and is retried when the next check is due.
  */
 class UpdateChecker(
     private val source: ReleaseSource,
@@ -132,16 +134,20 @@ class UpdateChecker(
     private var inFlight: CompletableDeferred<Outcome>? = null
 
     suspend fun checkIfDue(): Offer? {
+        var waitedOnAbandoned = false // then this trigger was admitted already and checks, due or not
         while (true) {
             val (shared, leads) = lock.withLock {
                 inFlight?.let { return@withLock it to false }
-                if (!state.read().isDue(clock())) return null
+                if (!waitedOnAbandoned && !state.read().isDue(clock())) return null
                 CompletableDeferred<Outcome>().also { inFlight = it } to true
             }
             if (!leads) {
                 when (val outcome = shared.await()) {
                     is Outcome.Done -> return outcome.offer
-                    Outcome.Abandoned -> continue
+                    Outcome.Abandoned -> {
+                        waitedOnAbandoned = true
+                        continue
+                    }
                 }
             }
             var outcome: Outcome = Outcome.Abandoned
@@ -158,12 +164,12 @@ class UpdateChecker(
 
     private suspend fun fetch(): Offer? {
         val now = clock()
+        state.write(UpdateSchedule(lastAttempt = now))
         val reply = try {
             source.latest()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            state.write(UpdateSchedule(lastAttempt = now))
             return null
         }
         state.write(UpdateSchedule(lastAttempt = now, notBefore = Releases.retryAt(reply.status, reply.headers, now)))

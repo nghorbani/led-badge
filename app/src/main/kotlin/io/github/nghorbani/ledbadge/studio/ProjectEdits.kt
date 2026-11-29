@@ -79,7 +79,7 @@ object Banks {
 }
 
 object Messages {
-    const val MAX_CODE_POINTS = 1000
+    const val MAX_CODE_POINTS = BadgeLimits.MESSAGE_CODE_POINTS
 
     fun set(bank: Bank, index: Int, text: String): Bank =
         bank.copy(messages = bank.messages.toMutableList().also { it[index] = cap(text) })

@@ -194,6 +194,36 @@ class AutosaverTest {
     }
 
     @Test
+    fun aSaveTheTimerStartsIsDroppedWhenRefused() = runTest {
+        val calls = mutableListOf<String>()
+        val errors = mutableListOf<Throwable>()
+        val saver = Autosaver(backgroundScope, ProjectSink { id, _, _ -> calls += id; false }, delayMs = 500, onError = { errors += it })
+        saver.edit("a", project("STALE"))
+        advanceTimeBy(501)
+        runCurrent()
+        assertEquals(listOf("a"), calls)
+        advanceTimeBy(10_000)
+        runCurrent()
+        saver.flush()
+        assertEquals(listOf("a"), calls)
+        assertTrue(errors.isEmpty())
+    }
+
+    @Test
+    fun aSaveTheTimerStartsStaysPendingWhenItFails() = runTest {
+        val sink = FakeSink().apply { failNext = true }
+        val errors = mutableListOf<Throwable>()
+        val saver = Autosaver(backgroundScope, sink, delayMs = 500, onError = { errors += it })
+        saver.edit("a", project("X"))
+        advanceTimeBy(501)
+        runCurrent()
+        assertEquals(1, errors.size)
+        assertTrue(sink.saves.isEmpty())
+        saver.flush()
+        assertEquals(listOf("a" to "X"), sink.saved())
+    }
+
+    @Test
     fun aRefusedSaveIsDroppedAndNotRetried() = runTest {
         val calls = mutableListOf<String>()
         val errors = mutableListOf<Throwable>()
