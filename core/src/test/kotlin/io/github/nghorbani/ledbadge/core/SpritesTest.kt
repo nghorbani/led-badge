@@ -23,8 +23,9 @@ class SpritesTest {
 
     @Test
     fun theLibraryFileKeepsEachSpritesLights() {
-        val text = SpriteLibraryJson.encode(mapOf("heart" to heart, "dot" to Bitmap1.fromRows(listOf("#"))))
-        assertEquals(mapOf("heart" to heart, "dot" to Bitmap1.fromRows(listOf("#"))), SpriteLibraryJson.decode(text, builtIn = emptySet()))
+        val dot = Bitmap1.fromRows(listOf("#"))
+        val text = SpriteLibraryJson.encodeStored(mapOf("heart" to heart.rows(), "dot" to dot.rows()))
+        assertEquals(mapOf("heart" to heart, "dot" to dot), SpriteLibraryJson.usable(SpriteLibraryJson.stored(text), builtIn = emptySet()))
     }
 
     @Test
@@ -42,12 +43,14 @@ class SpritesTest {
               "odd": {"rows": ${json(rows(3).dropLast(1) + ".x.")}}
             }}
         """.trimIndent()
-        assertEquals(setOf("good"), SpriteLibraryJson.decode(text, builtIn = setOf("mug")).keys)
+        val stored = SpriteLibraryJson.stored(text)
+        assertEquals(8, stored.size) // every entry is kept as stored
+        assertEquals(setOf("good"), SpriteLibraryJson.usable(stored, builtIn = setOf("mug")).keys)
     }
 
     @Test
     fun aFileThatIsNotALibraryIsRefused() {
-        assertThrows(Exception::class.java) { SpriteLibraryJson.decode("not json", builtIn = emptySet()) }
+        assertThrows(IllegalArgumentException::class.java) { SpriteLibraryJson.stored("not json") }
     }
 
     @Test

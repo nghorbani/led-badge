@@ -53,18 +53,14 @@ class AppGraph(app: Application) {
         val compiler = ProjectCompiler(renderer)
     }
 
-    @Volatile private var drawing: Drawing? = null
-
     /** The current drawings; the built-ins alone until [loadOwnSprites] has run. */
-    private val current: Drawing get() = drawing ?: synchronized(this) { drawing ?: Drawing(builtIn).also { drawing = it } }
-    val assets: BadgeAssets get() = current.assets
-    val renderer: BankRenderer get() = current.renderer
-    val compiler: ProjectCompiler get() = current.compiler
+    private val drawing = Reloadable { Drawing(builtIn) }
+    val assets: BadgeAssets get() = drawing.current.assets
+    val renderer: BankRenderer get() = drawing.current.renderer
+    val compiler: ProjectCompiler get() = drawing.current.compiler
 
     /** Draws with the built-ins and the own sprites in the library from now on. */
-    suspend fun loadOwnSprites() {
-        drawing = Drawing(builtIn.withOwnSprites(library.load()))
-    }
+    suspend fun loadOwnSprites() = drawing.reload { Drawing(builtIn.withOwnSprites(library.load())) }
 
     /** Adds an own sprite and draws with it: null when added, else why the name cannot be used. */
     suspend fun addSprite(name: String, image: Bitmap1): SpriteNameProblem? =

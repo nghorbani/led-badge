@@ -274,7 +274,8 @@ private fun PixelGrid(canvas: PixelCanvas, moving: Boolean, cellDp: Float, onCan
                             val pressed = event.changes.filter { it.pressed }
                             if (pressed.isEmpty()) break
                             if (pressed.size > 1) {
-                                // Two fingers zoom and pan; a stroke they cut into is taken back.
+                                // Two fingers zoom and pan; a stroke they cut into is taken back. The finger left
+                                // after a pinch draws nothing until it lifts, so a pinch leaves no stray stroke.
                                 if (!zooming && stroke != null) onCanvas(before)
                                 zooming = true
                                 onZoom(event.calculateZoom())

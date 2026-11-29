@@ -1,12 +1,14 @@
 package io.github.nghorbani.ledbadge.data
 
 import io.github.nghorbani.ledbadge.core.Bitmap1
+import io.github.nghorbani.ledbadge.core.SpriteLibraryJson
 import io.github.nghorbani.ledbadge.core.SpriteNameProblem
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -65,10 +67,8 @@ class SpriteLibraryTest {
     @Test
     fun entriesThisVersionCannotUseStayInTheFileWhenASpriteIsAdded() = runBlocking {
         val rows = List(11) { "..." }
-        // "mug" is an own sprite that a later built-in shadows; "ragged" has a short last row.
-        file.writeText(
-            """{"version": 1, "sprites": {"good": {"rows": ${json(rows)}}, "mug": {"rows": ${json(rows)}}, "ragged": {"rows": ${json(rows.dropLast(1) + "....")}}}}""",
-        )
+        // "mug" is an own sprite that a later built-in shadows; "ragged" has a longer last row.
+        file.writeText(SpriteLibraryJson.encodeStored(mapOf("good" to rows, "mug" to rows, "ragged" to rows.dropLast(1) + "....")))
         val lib = library()
         assertEquals(listOf("good"), lib.load().keys.toList())
         assertEquals(SpriteNameProblem.TAKEN, lib.add("ragged", star)) // its name stays its own
@@ -91,7 +91,21 @@ class SpriteLibraryTest {
         assertEquals(mapOf("dot" to Bitmap1.fromRows(listOf("#"))), lib.load())
     }
 
-    private fun json(rows: List<String>) = rows.joinToString(",", "[", "]") { "\"$it\"" }
+    @Test
+    fun aFileThatCannotBeReadForAMomentIsNeitherLostNorMovedAside() = runBlocking {
+        val lib = library()
+        lib.add("star", star)
+        file.setReadable(false)
+        try {
+            if (file.canRead()) return@runBlocking // the platform ignores the flag; nothing to check here
+            assertEquals(emptyMap<String, Bitmap1>(), lib.load())
+            assertThrows(Exception::class.java) { runBlocking { lib.add("dot", Bitmap1.fromRows(listOf("#"))) } }
+        } finally {
+            file.setReadable(true)
+        }
+        assertEquals(mapOf("star" to star), lib.load())
+        assertFalse(File(dir, "library.broken.json").exists())
+    }
 
     @Test
     fun aFailedWriteKeepsTheLastGoodLibrary() = runBlocking {

@@ -34,8 +34,6 @@ object SpriteLibraryJson {
         prettyPrintIndent = " "
     }
 
-    fun encode(sprites: Map<String, Bitmap1>): String = encodeStored(sprites.mapValues { (_, image) -> image.rows() })
-
     /** A library file holding [entries] (name to rows) exactly as given. */
     fun encodeStored(entries: Map<String, List<String>>): String =
         json.encodeToString(LibraryFile.serializer(), LibraryFile(VERSION, entries.mapValues { (_, rows) -> LibrarySprite(rows) }))
@@ -59,9 +57,6 @@ object SpriteLibraryJson {
             val image = if (fine) Bitmap1.fromRows(rows, width = width) else null
             image?.takeIf(SpriteRules::fits)?.let { name to it }
         }.toMap()
-
-    /** The usable sprites in [text]; throws when [text] is not a library at all. */
-    fun decode(text: String, builtIn: Set<String>): Map<String, Bitmap1> = usable(stored(text), builtIn)
 }
 
 @Serializable

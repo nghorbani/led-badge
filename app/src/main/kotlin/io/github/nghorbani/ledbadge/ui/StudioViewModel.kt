@@ -10,6 +10,7 @@ import io.github.nghorbani.ledbadge.core.SpriteNameProblem
 import io.github.nghorbani.ledbadge.studio.BadgeSender
 import io.github.nghorbani.ledbadge.studio.StudioModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -67,14 +68,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     /**
      * Adds a sprite drawn in the pixel editor: null when added, else why the name cannot be used. The
      * emoji bar shows it and the open project is drawn again, so a shortcode already typed lights up.
+     * Once started it runs to the end even when the editor goes (a rotation): a sprite on disk is
+     * always in the bar too.
      */
-    suspend fun addSprite(name: String, image: Bitmap1): SpriteNameProblem? {
+    suspend fun addSprite(name: String, image: Bitmap1): SpriteNameProblem? = withContext(NonCancellable) {
         val problem = graph.addSprite(name, image)
         if (problem == null) {
             emojiChoices.value = withContext(Dispatchers.Default) { EmojiChoice.all(graph.assets) }
             model.redraw()
         }
-        return problem
+        problem
     }
 
     /** The app came to the front: the badge may have been plugged in, and a check may be due. */
