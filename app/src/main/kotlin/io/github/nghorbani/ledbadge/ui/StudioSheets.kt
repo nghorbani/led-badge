@@ -237,7 +237,18 @@ fun ArrangeSheet(project: Project, budget: Budget?, cleared: Int?, actions: Arra
             }
             if (full) Text(stringResource(R.string.no_empty_bank), color = MaterialTheme.colorScheme.error)
             project.banks.forEachIndexed { index, bank ->
-                BankRow(index, bank, budget?.byteColumns?.getOrNull(index), actions, onFull = { full = true })
+                BankRow(
+                    index,
+                    bank,
+                    budget?.byteColumns?.getOrNull(index),
+                    actions,
+                    // The warning stays only while the last duplicate found no empty bank.
+                    onDuplicate = { full = !actions.duplicate(it) },
+                    onClear = {
+                        full = false
+                        actions.clear(it)
+                    },
+                )
                 HorizontalDivider()
             }
             Text(stringResource(R.string.brightness), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
@@ -255,7 +266,7 @@ fun ArrangeSheet(project: Project, budget: Budget?, cleared: Int?, actions: Arra
 }
 
 @Composable
-private fun BankRow(index: Int, bank: Bank, byteColumns: Int?, actions: ArrangeActions, onFull: () -> Unit) {
+private fun BankRow(index: Int, bank: Bank, byteColumns: Int?, actions: ArrangeActions, onDuplicate: (Int) -> Unit, onClear: (Int) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val content = when {
         bank.mode == BankMode.ANIMATION -> pluralStringResource(R.plurals.frames, bank.frames.size, bank.frames.size)
@@ -281,8 +292,8 @@ private fun BankRow(index: Int, bank: Bank, byteColumns: Int?, actions: ArrangeA
                 if (index < BadgeLimits.BANKS - 1) {
                     DropdownMenuItem(text = { Text(stringResource(R.string.move_down)) }, onClick = { menu = false; actions.move(index, index + 1) })
                 }
-                DropdownMenuItem(text = { Text(stringResource(R.string.duplicate)) }, onClick = { menu = false; if (!actions.duplicate(index)) onFull() })
-                DropdownMenuItem(text = { Text(stringResource(R.string.clear)) }, onClick = { menu = false; actions.clear(index) })
+                DropdownMenuItem(text = { Text(stringResource(R.string.duplicate)) }, onClick = { menu = false; onDuplicate(index) })
+                DropdownMenuItem(text = { Text(stringResource(R.string.clear)) }, onClick = { menu = false; onClear(index) })
             }
         }
     }

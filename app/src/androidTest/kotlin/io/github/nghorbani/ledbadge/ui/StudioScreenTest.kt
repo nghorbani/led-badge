@@ -172,6 +172,36 @@ class StudioScreenTest {
     }
 
     @Test
+    fun keepingTheEffectAppliesTheOtherChoicesButNotTheOneMessageEffect() {
+        val model = start(FakeBadge(SendResult.Sent(110, viaSetReport = false)))
+        tap("Effects")
+        tap("Laser")
+        tapLabel("Blink")
+        tap("Done")
+        tap("Keep as it is")
+        waitFor { model.state.value.project!!.banks[0].blink }
+        assertEquals(BankMode.SCROLL_LEFT, model.state.value.project!!.banks[0].mode)
+    }
+
+    @Test
+    fun theEveryBankIsInUseWarningGoesOnceABankIsFree() {
+        val model = start(FakeBadge(SendResult.Sent(110, viaSetReport = false)))
+        val warning = "Every bank is in use. Clear one first to duplicate into it."
+        tap("Arrange")
+        tapLabel("Actions for bank 1")
+        tap("Duplicate") // Party A uses all eight banks
+        rule.onNodeWithText(warning).assertExists()
+        tapLabel("Actions for bank 3")
+        tap("Clear")
+        waitFor { model.state.value.project!!.banks[2].messages.isEmpty() }
+        rule.onNodeWithText(warning).assertDoesNotExist()
+        tapLabel("Actions for bank 1")
+        tap("Duplicate")
+        waitFor { model.state.value.project!!.banks[2] == model.state.value.project!!.banks[0] }
+        rule.onNodeWithText(warning).assertDoesNotExist()
+    }
+
+    @Test
     fun typingAMessageUpdatesThePreview() {
         val model = start(FakeBadge(SendResult.Sent(110, viaSetReport = false)))
         rule.onNode(hasSetTextAction() and hasText("Message 1")).performTextReplacement("HELLO PARTY")

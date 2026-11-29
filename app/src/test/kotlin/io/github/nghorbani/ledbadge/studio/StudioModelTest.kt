@@ -442,6 +442,64 @@ class StudioModelTest {
     }
 
     @Test
+    fun aDuplicateTakesTheScrollDirectionOfTheBankItCopies() = runTest {
+        val studio = model()
+        studio.open()
+        val first = Effects.of(studio.state.value.project!!.banks[0])
+        studio.applyEffect(first.copy(mode = BankMode.SCROLL_UP))
+        studio.applyEffect(first.copy(mode = BankMode.LASER))
+        studio.selectBank(2)
+        val third = Effects.of(studio.state.value.project!!.banks[2])
+        studio.applyEffect(third.copy(mode = BankMode.SCROLL_DOWN))
+        studio.applyEffect(third.copy(mode = BankMode.STILL))
+        studio.clearBank(2)
+        assertTrue(studio.duplicateBank(0)) // into bank 3, the first empty one after bank 1
+        studio.selectBank(2)
+        studio.backToScroll()
+        assertEquals(BankMode.SCROLL_UP, studio.state.value.project!!.banks[2].mode)
+    }
+
+    @Test
+    fun typingDoesNotRewriteTheSavedBankEachTime() = runTest {
+        var bankWrites = 0
+        val session = object : StudioSession {
+            override var projectId: String? = null
+            override var bank: Int = 0
+                set(value) {
+                    bankWrites++
+                    field = value
+                }
+        }
+        val studio = model(session = session)
+        studio.open()
+        val before = bankWrites
+        studio.setMessage(0, "H")
+        studio.setMessage(0, "HI")
+        studio.setMessage(0, "HI!")
+        assertEquals(before, bankWrites)
+        studio.moveBank(from = 0, to = 1)
+        assertEquals(1, session.bank)
+    }
+
+    @Test
+    fun actionsOutsideTheBadgesRangesChangeNothing() = runTest {
+        val studio = model()
+        studio.open()
+        val before = studio.state.value.project!!
+        studio.applyEffect(Effect(mode = 9, speed = 4, blink = false, border = false))
+        studio.applyEffect(Effect(mode = BankMode.LASER, speed = 9, blink = false, border = false))
+        studio.applyEffect(Effect(mode = BankMode.LASER, speed = 0, blink = false, border = false))
+        studio.moveBank(from = -1, to = 2)
+        studio.moveBank(from = 3, to = 8)
+        studio.moveBank(from = 3, to = 3)
+        assertFalse(studio.duplicateBank(-1))
+        assertFalse(studio.duplicateBank(8))
+        studio.setBrightness(0)
+        assertEquals(before, studio.state.value.project)
+        assertEquals(0, studio.state.value.bank)
+    }
+
+    @Test
     fun brightnessTakesTheBadgesFourSteps() = runTest {
         val studio = model()
         studio.open()

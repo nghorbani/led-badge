@@ -92,8 +92,9 @@ fun StudioScreen(model: StudioModel, choices: List<EmojiChoice>, onUsbTest: () -
     var focused by remember(state.projectId, state.bank) { mutableIntStateOf(0) }
     val focusManager = LocalFocusManager.current
     val bank = state.project?.banks?.getOrNull(state.bank)
-    var effectsOpen by remember { mutableStateOf(false) }
-    var arrangeOpen by remember { mutableStateOf(false) }
+    // A sheet belongs to the project it was opened on; another project closes it.
+    var effectsOpen by remember(state.projectId) { mutableStateOf(false) }
+    var arrangeOpen by remember(state.projectId) { mutableStateOf(false) }
 
     fun type(index: Int, value: TextFieldValue) {
         fields[index] = value

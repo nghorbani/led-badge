@@ -215,7 +215,8 @@ class StudioModel(
     fun duplicateBank(index: Int): Boolean {
         val project = _state.value.project ?: return false
         if (index !in 0 until BadgeLimits.BANKS) return false
-        val (copied, _) = Banks.duplicate(project, index) ?: return false
+        val (copied, slot) = Banks.duplicate(project, index) ?: return false
+        scrollMemory.copy(index, slot)
         editProject { copied }
         return true
     }
@@ -318,7 +319,7 @@ class StudioModel(
         val project = current.project ?: return
         val edited = change(project)
         undo = null
-        session.bank = bank
+        if (bank != current.bank) session.bank = bank
         _state.update { it.copy(project = edited, bank = bank, cleared = null) }
         autosaver.edit(id, edited)
         compile(edited)
