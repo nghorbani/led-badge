@@ -6,7 +6,11 @@
         android:name="android.hardware.usb.host"
         android:required="false" />
 
+    <!-- Only for the once-a-day check of the latest release on GitHub. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <application
+        android:name=".BadgeStudioApp"
         android:allowBackup="true"
         android:label="@string/app_name"
         android:supportsRtl="true"

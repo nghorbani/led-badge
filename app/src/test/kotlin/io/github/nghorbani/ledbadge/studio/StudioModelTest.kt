@@ -70,7 +70,7 @@ class StudioModelTest {
     ) = StudioModel(
         scope = backgroundScope,
         store = store,
-        presets = presets,
+        presets = { presets },
         compiler = compiler,
         renderer = renderer,
         ledger = SendLedger(lastSent, clock = { 1000 }),

@@ -71,7 +71,8 @@ data class StudioState(
 class StudioModel(
     private val scope: CoroutineScope,
     private val store: ProjectStore,
-    private val presets: List<Project>,
+    /** Party A and Party B; read only when they are copied in or a project is made from one. */
+    private val presets: () -> List<Project>,
     private val compiler: ProjectCompiler,
     private val renderer: BankRenderer,
     private val ledger: SendLedger,
@@ -92,7 +93,7 @@ class StudioModel(
 
     /** Copies the presets in on the first start and opens the saved project and bank. */
     suspend fun open() {
-        store.ensurePresets(presets)
+        store.ensurePresets(presets())
         val projects = store.list()
         val (id, bank) = Restore.pick(projects, session.projectId, session.bank) ?: return
         isConnected = connected()
@@ -109,7 +110,7 @@ class StudioModel(
     /** A new project from preset [index] (0 is Party A), opened on bank 1. */
     suspend fun newFromPreset(index: Int) {
         autosaver.flush()
-        val id = store.create(presets[index])
+        val id = store.create(presets()[index])
         show(store.list(), id, store.load(id), bank = 0)
     }
 
