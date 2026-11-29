@@ -184,6 +184,8 @@
     <string name="sprite_name_fixed">The name stays :%1$s:. To use another, copy the sprite instead.</string>
     <string name="sprite_delete_question">Delete :%1$s:?</string>
     <string name="sprite_delete_unused">No project uses it.</string>
+    <string name="sprite_uses_unknown">Couldn\'t check which projects use it.</string>
+    <string name="sprite_delete_failed">Couldn\'t delete :%1$s:. Try again.</string>
     <plurals name="sprite_delete_used">
         <item quantity="one">Used in %d project. Delete anyway? Its shortcode then shows as plain text.</item>
         <item quantity="other">Used in %d projects. Delete anyway? Its shortcode then shows as plain text.</item>

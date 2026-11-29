@@ -107,13 +107,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /**
-     * How many projects show the sprite [name]. The open project's latest edit is saved first, so a
-     * shortcode typed a moment ago counts.
+     * How many projects show the sprite [name]. The open project counts as it is on screen, so a
+     * shortcode typed a moment ago counts even when its save is still pending or failed. The drawings
+     * are read once the own sprites have loaded (a dialog restored after the app was stopped asks
+     * before they are back), so the sprite is known to the count.
      */
     suspend fun spriteUses(name: String): Int {
-        model.flush()
+        val assets = drawings.withLock { graph.assets }
+        val open = model.state.value.let { state -> state.projectId?.let { id -> state.project?.let { id to it } } }
         return withContext(Dispatchers.Default) {
-            countSpriteUses(graph.store, TextLayout(graph.assets, GlyphRasterizer.NONE), name)
+            countSpriteUses(graph.store, TextLayout(assets, GlyphRasterizer.NONE), name, open)
         }
     }
 

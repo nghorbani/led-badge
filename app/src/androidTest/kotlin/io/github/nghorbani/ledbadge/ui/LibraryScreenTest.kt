@@ -1,6 +1,8 @@
 package io.github.nghorbani.ledbadge.ui
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -13,6 +15,8 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.nghorbani.ledbadge.core.BadgeAssets
 import io.github.nghorbani.ledbadge.core.Bitmap1
+import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -34,17 +38,22 @@ class LibraryScreenTest {
     private var deleted: String? = null
     private var closed = false
 
-    private fun show(own: Map<String, Bitmap1>, uses: Int = 0) {
+    private fun show(
+        own: Map<String, Bitmap1>,
+        uses: Int = 0,
+        countUses: suspend (String) -> Int = { uses },
+        delete: suspend (String) -> Unit = { deleted = it },
+    ) {
         val contents = LibraryContents.of(builtIn.withOwnSprites(own), builtIn.sprites.keys)
         rule.setContent {
             MaterialTheme {
                 LibraryScreen(
                     contents = contents,
-                    uses = { uses },
+                    uses = countUses,
                     onEdit = { edited = it },
                     onCopy = { copied = it },
                     onDraw = { drew = true },
-                    onDelete = { deleted = it },
+                    onDelete = delete,
                     onClose = { closed = true },
                 )
             }
@@ -71,6 +80,44 @@ class LibraryScreenTest {
         rule.onNodeWithText(":my_dot:").assertExists()
         tap("Edit")
         assertEquals("my_dot", edited)
+    }
+
+    @Test
+    fun anOwnSpriteCanBeCopiedToGetAnotherName() {
+        show(mapOf("my_dot" to dot))
+        tap("Copy to edit") // the own rows come first
+        assertEquals("my_dot", copied)
+    }
+
+    @Test
+    fun deleteWaitsForTheCountThenAnUnusedSpriteGoes() {
+        val count = CompletableDeferred<Int>()
+        show(mapOf("my_dot" to dot), countUses = { count.await() })
+        tap("Delete")
+        rule.onNode(hasText("Delete") and hasClickAction() and hasAnyAncestor(isDialog())).assertIsNotEnabled()
+        count.complete(0)
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("No project uses it.").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNode(hasText("Delete") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        rule.waitUntil(5_000) { deleted != null }
+        assertEquals("my_dot", deleted)
+    }
+
+    @Test
+    fun aCountThatFailsSaysSoAndStillLetsYouDelete() {
+        show(mapOf("my_dot" to dot), countUses = { throw IOException("disk") })
+        tap("Delete")
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Couldn't check which projects use it.").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNode(hasText("Delete") and hasClickAction() and hasAnyAncestor(isDialog())).assertIsEnabled()
+    }
+
+    @Test
+    fun aDeleteThatFailsSaysSoAndTheScreenStays() {
+        show(mapOf("my_dot" to dot), delete = { throw IOException("disk full") })
+        tap("Delete")
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("No project uses it.").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNode(hasText("Delete") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Couldn't delete :my_dot:. Try again.").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText(":my_dot:").assertExists()
     }
 
     @Test

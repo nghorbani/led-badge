@@ -19,9 +19,9 @@ moves, duplicates and clears banks and sets the brightness. "Draw" at the end of
 opens a pixel editor for sprites of your own, which you then type as `:name:`. The Library, in the
 Studio's menu, lists your sprites (edit or delete them), the badge emojis and the other built-in
 sprites (copy one to edit it). Projects are saved as you type; Party A and Party B come in as
-projects on the first start. The frame editor follows; the USB test is one tap away from the Studio. Underneath, the Kotlin core
-lays out text with emojis and sprites, renders the banks and encodes them; it reproduces both party
-sets byte for byte.
+projects on the first start. The frame editor follows; the USB test is one tap away from the
+Studio. Underneath, the Kotlin core lays out text with emojis and sprites, renders the banks and
+encodes them; it reproduces both party sets byte for byte.
 
 ## Text on the badge
 

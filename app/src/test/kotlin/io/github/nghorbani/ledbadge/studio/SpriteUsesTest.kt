@@ -37,4 +37,17 @@ class SpriteUsesTest {
         assertEquals(2, countSpriteUses(store, layout, "star"))
         assertEquals(0, countSpriteUses(store, layout, "moon"))
     }
+
+    @Test
+    fun theOpenProjectCountsAsItIsOnScreenNotAsItWasLastSaved() = runBlocking {
+        // Its latest edit may not be on disk: the save is pending, or it failed.
+        val store = ProjectStore(dir)
+        val one = store.create(project("one", "no sprite yet"))
+        store.create(project("two", "nothing"))
+        val three = store.create(project("three", "HI :star:"))
+        val layout = TextLayout(BadgeAssets.load(), GlyphRasterizer.NONE)
+
+        assertEquals(2, countSpriteUses(store, layout, "star", open = one to project("one", "now :star:")))
+        assertEquals(0, countSpriteUses(store, layout, "star", open = three to project("three", "gone")))
+    }
 }

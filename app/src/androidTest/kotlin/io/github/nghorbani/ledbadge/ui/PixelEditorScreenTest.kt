@@ -35,6 +35,11 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.nghorbani.ledbadge.core.Bitmap1
 import io.github.nghorbani.ledbadge.core.SpriteNameProblem
+import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -42,11 +47,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.IOException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.withContext
 
 @RunWith(AndroidJUnit4::class)
 class PixelEditorScreenTest {
@@ -102,7 +102,7 @@ class PixelEditorScreenTest {
     /** One finger from cell [from] to cell [to] on the top row, in one jump, as a fast stroke. */
     private fun stroke(from: Int, to: Int, columns: Int = 11) {
         rule.onNodeWithTag(PIXEL_GRID).performTouchInput {
-            val cell = width / columns.toFloat() // a new drawing is 11 columns wide
+            val cell = width / columns.toFloat() // the grid is [columns] cells wide; a new drawing has 11
             down(Offset(cell * (from + 0.5f), cell * 0.5f))
             moveTo(Offset(cell * (to + 0.5f), cell * 0.5f))
             up()
@@ -343,6 +343,22 @@ class PixelEditorScreenTest {
         assertEquals("my_dot", name)
         assertEquals("..#.#", image.rows()[0]) // the stroke on the lit top-left cell darkened it
         assertEquals(dot.rows().drop(1), image.rows().drop(1))
+    }
+
+    @Test
+    fun anEditRestoredBeforeTheOwnSpritesLoadKeepsItsDrawing() {
+        // After process death the editor comes back before the own sprites are loaded again, so it has
+        // no start image; the drawing itself comes back from the saved state.
+        val restore = StateRestorationTester(rule)
+        var start: Bitmap1? by mutableStateOf(dot)
+        restore.setContent { Editor(taken = setOf("mug", "my_dot"), start = start, startName = "my_dot", nameFixed = true) }
+        stroke(from = 1, to = 1, columns = 5)
+        start = null
+        restore.emulateSavedInstanceStateRestore()
+        tap("Save")
+        rule.waitUntil(5_000) { closed }
+        assertEquals("###.#", saved!!.second.rows()[0])
+        assertEquals(dot.rows().drop(1), saved!!.second.rows().drop(1))
     }
 
     @Test

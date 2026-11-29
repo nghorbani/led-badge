@@ -64,11 +64,12 @@ sits just above the finger (below it near the top edge) until the finger lifts. 
 than tall (landscape, 600 dp and up) the tools and the name sit in a 280 dp rail beside the grid.
 
 The Library (Studio menu) lists your own sprites first, then the badge emojis (each with the phone
-emoji that turns into it) and the other built-ins, each row with its lights and its shortcode. An
-own sprite opens in the editor with its name fixed; a built-in is copied first, under the first
-free `name_2`, `name_3`. Delete asks first and says how many projects use the sprite; its shortcodes
-then show as plain text with the unknown-shortcode hint. With no own sprites the section says "No
-sprites of your own yet" with "Draw one".
+emoji that turns into it) and the other built-ins, each row with its lights and its shortcode and
+the actions under them. An own sprite opens in the editor with its name fixed, and Copy gives it
+another name; a built-in is copied first, under the first free `name_2`, `name_3`. Delete asks
+first and says how many projects use the sprite (the open project as it is on screen); its
+shortcodes then show as plain text with the unknown-shortcode hint. A count or a delete that fails
+says so. With no own sprites the section says "No sprites of your own yet" with "Draw one".
 
 ## Colour roles
 

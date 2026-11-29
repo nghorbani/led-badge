@@ -68,11 +68,11 @@ import io.github.nghorbani.ledbadge.core.Bitmap1
 import io.github.nghorbani.ledbadge.core.SpriteNameProblem
 import io.github.nghorbani.ledbadge.core.SpriteRules
 import io.github.nghorbani.ledbadge.studio.PixelCanvas
-import kotlin.math.floor
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlin.math.floor
+import kotlin.math.roundToInt
 
 /** The drawing grid, for tests. */
 internal const val PIXEL_GRID = "pixel-grid"
@@ -245,11 +245,13 @@ fun PixelEditorScreen(
             )
         },
     ) { padding ->
-        BoxWithConstraints(Modifier.padding(padding).fillMaxSize().imePadding()) {
+        // The layout is chosen from the room without the keyboard: measured with it, a screen that turns
+        // wider than tall when the keyboard opens would move the name field and close the keyboard again.
+        BoxWithConstraints(Modifier.padding(padding).fillMaxSize()) {
             val spacing = Arrangement.spacedBy(12.dp)
             if (maxWidth > maxHeight && maxWidth >= RAIL_MIN_WIDTH) {
                 // Landscape: the grid takes the room left of a rail that holds the tools and the name.
-                Row(Modifier.fillMaxSize().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(Modifier.fillMaxSize().imePadding().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = spacing) {
                         grid()
                         modes()
@@ -263,7 +265,7 @@ fun PixelEditorScreen(
                     }
                 }
             } else {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = spacing) {
+                Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = spacing) {
                     grid()
                     modes()
                     tools()
