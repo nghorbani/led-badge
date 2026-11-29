@@ -62,6 +62,7 @@ import io.github.nghorbani.ledbadge.core.SpriteNameProblem
 import io.github.nghorbani.ledbadge.core.SpriteRules
 import io.github.nghorbani.ledbadge.studio.PixelCanvas
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlin.math.floor
 
@@ -115,6 +116,9 @@ fun PixelEditorScreen(
         scope.launch {
             try {
                 val answer = onSave(name, canvas.image)
+                // The save runs to the end even when this editor left meanwhile; only an editor still
+                // on screen acts on its answer, so it never closes one opened since.
+                ensureActive()
                 if (answer == null) onClose() else refused = answer
             } catch (e: Exception) {
                 // A save cut short (the editor left the screen) is not a failure; any other one is shown.

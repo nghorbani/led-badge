@@ -619,6 +619,35 @@ class StudioModelTest {
     }
 
     @Test
+    fun aSendWaitingForItsCompileStillGoesOutAfterARedraw() = runTest {
+        var drawing = renderer
+        val badge = FakeBadge()
+        val studio = model(badge = badge, compilers = { ProjectCompiler(drawing) }, renderers = { drawing })
+        studio.open()
+        runCurrent()
+        studio.setMessage(0, "HI :my_dot:")
+        studio.send() // waits for the compile of the edit
+        drawing = BankRenderer(
+            TextLayout(BadgeAssets.load().withOwnSprites(mapOf("my_dot" to Bitmap1.fromRows(listOf("#")))), GlyphRasterizer.NONE),
+        )
+        studio.redraw() // a sprite was saved meanwhile: the compile starts over
+        assertTrue(badge.sent.isEmpty())
+        runCurrent()
+        assertEquals(1, badge.sent.size)
+        assertTrue(badge.sent[0].contentEquals((studio.state.value.compiled as Compiled.Ready).buffer))
+        assertTrue(studio.state.value.hints[0].unknown.isEmpty()) // what went out has the new sprite
+    }
+
+    @Test
+    fun aRedrawBeforeAProjectIsOpenDoesNothing() = runTest {
+        val studio = model()
+        studio.redraw()
+        runCurrent()
+        assertEquals(null, studio.state.value.project)
+        assertEquals(null, studio.state.value.compiled)
+    }
+
+    @Test
     fun everyBankHasAStillThumbnailThatFollowsItsEdits() = runTest {
         val studio = model()
         studio.open()

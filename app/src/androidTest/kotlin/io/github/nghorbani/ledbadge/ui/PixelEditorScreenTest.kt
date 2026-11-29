@@ -2,6 +2,11 @@ package io.github.nghorbani.ledbadge.ui
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.InterceptPlatformTextInput
@@ -25,7 +30,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.nghorbani.ledbadge.core.Bitmap1
 import io.github.nghorbani.ledbadge.core.SpriteNameProblem
 import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -52,7 +60,12 @@ class PixelEditorScreenTest {
      */
     @OptIn(ExperimentalComposeUiApi::class)
     @Composable
-    private fun Editor(taken: Set<String> = setOf("mug"), answer: SpriteNameProblem? = null, onSave: (suspend (String, Bitmap1) -> SpriteNameProblem?)? = null) {
+    private fun Editor(
+        taken: Set<String> = setOf("mug"),
+        answer: SpriteNameProblem? = null,
+        onSave: (suspend (String, Bitmap1) -> SpriteNameProblem?)? = null,
+        onClose: () -> Unit = { closed = true },
+    ) {
         MaterialTheme {
             InterceptPlatformTextInput({ _, _ -> awaitCancellation() }) {
                 PixelEditorScreen(
@@ -61,7 +74,7 @@ class PixelEditorScreenTest {
                         saved = name to image
                         answer
                     },
-                    onClose = { closed = true },
+                    onClose = onClose,
                 )
             }
         }
@@ -237,6 +250,43 @@ class PixelEditorScreenTest {
         rule.onNodeWithText("Couldn't save the sprite. Try again.").assertExists()
         saveButton.assertIsEnabled()
         assertFalse(closed)
+    }
+
+    @Test
+    fun aSaveThatEndsAfterTheEditorClosedLeavesANewEditorOpen() {
+        // The app's save runs to the end once started; the editor that started it may be gone by then.
+        val gate = CompletableDeferred<Unit>()
+        var open by mutableStateOf(true)
+        var opened by mutableIntStateOf(0)
+        rule.setContent {
+            if (open) {
+                key(opened) {
+                    Editor(onSave = { _, _ -> withContext(NonCancellable) { gate.await() }; null }, onClose = { open = false })
+                }
+            }
+        }
+        rule.onNode(hasSetTextAction()).performTextInput("star")
+        tap("Save")
+        tap("Close")
+        tap("Leave")
+        assertFalse(open)
+        rule.runOnIdle {
+            opened++
+            open = true
+        }
+        rule.onNode(hasSetTextAction()).performTextInput("moon") // a new drawing in a new editor
+        rule.runOnIdle { gate.complete(Unit) }
+        rule.waitForIdle()
+        assertTrue("the old save closed the new editor", open)
+        rule.onNodeWithText("Type it in a message as :moon:").assertExists()
+    }
+
+    @Test
+    fun oneFingerInMoveModeLightsNothing() {
+        start()
+        tap("Move")
+        stroke(from = 0, to = 3)
+        rule.onNodeWithText("Undo").assertIsNotEnabled()
     }
 
     @Test

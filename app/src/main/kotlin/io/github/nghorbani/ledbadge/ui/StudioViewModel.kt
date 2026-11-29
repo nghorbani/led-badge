@@ -13,6 +13,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** One badge drawing in the emoji bar: [insert] is what tapping it types into the message. */
@@ -48,14 +50,19 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     /** The badge drawings for the emoji bar, filled once the assets are loaded. */
     val emojiChoices = MutableStateFlow<List<EmojiChoice>>(emptyList())
 
+    /** One change to the drawings at a time: a sprite saved during the first load lands after it. */
+    private val drawings = Mutex()
+
     init {
         viewModelScope.launch {
             // The font, drawings and presets load off the main thread before the first compile.
-            emojiChoices.value = withContext(Dispatchers.Default) {
-                graph.loadOwnSprites()
-                graph.compiler
-                graph.presets
-                EmojiChoice.all(graph.assets)
+            drawings.withLock {
+                emojiChoices.value = withContext(Dispatchers.Default) {
+                    graph.loadOwnSprites()
+                    graph.compiler
+                    graph.presets
+                    EmojiChoice.all(graph.assets)
+                }
             }
             model.open()
             model.checkForUpdate()
@@ -72,12 +79,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
      * always in the bar too.
      */
     suspend fun addSprite(name: String, image: Bitmap1): SpriteNameProblem? = withContext(NonCancellable) {
-        val problem = graph.addSprite(name, image)
-        if (problem == null) {
-            emojiChoices.value = withContext(Dispatchers.Default) { EmojiChoice.all(graph.assets) }
-            model.redraw()
+        drawings.withLock {
+            val problem = graph.addSprite(name, image)
+            if (problem == null) {
+                emojiChoices.value = withContext(Dispatchers.Default) { EmojiChoice.all(graph.assets) }
+                model.redraw()
+            }
+            problem
         }
-        problem
     }
 
     /** The app came to the front: the badge may have been plugged in, and a check may be due. */
