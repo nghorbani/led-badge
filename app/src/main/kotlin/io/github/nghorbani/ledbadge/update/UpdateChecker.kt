@@ -1,11 +1,10 @@
 package io.github.nghorbani.ledbadge.update
 
 import kotlin.coroutines.cancellation.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -111,66 +110,35 @@ object Releases {
 }
 
 /**
- * The once-a-day update check. Triggers that arrive while a check runs wait for that check and
- * get its result, so at most one request is in flight. The attempt is recorded before the request
- * goes out, so a check that is cancelled (the screen that started it went away) still counts as
- * the day's attempt; the triggers that were waiting on it share one replacement check, and later
- * triggers wait for the next day. Any failure shows nothing and is retried when the next check is
- * due.
+ * The once-a-day update check. The request runs in [scope], the app's own scope rather than a
+ * screen's, and triggers only wait for it: triggers that arrive while it runs get its result, so
+ * at most one request is in flight, and a trigger that is cancelled (its screen went away) stops
+ * waiting while the check still finishes and records its result. The attempt is recorded before
+ * the request goes out. Any failure shows nothing and is retried when the next check is due.
  */
 class UpdateChecker(
     private val source: ReleaseSource,
     private val state: UpdateStateStore,
     private val installed: String,
+    private val scope: CoroutineScope,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
-    /** What a running check hands to the triggers waiting on it. */
-    private sealed interface Outcome {
-        class Done(val offer: Offer?) : Outcome
-
-        object Abandoned : Outcome
-    }
-
-    private val lock = Mutex()
-    private var inFlight: CompletableDeferred<Outcome>? = null
-
-    /** The last abandoned check and the one that replaced it; every trigger that waited on the first joins the second. */
-    private var replacement: Pair<CompletableDeferred<Outcome>, CompletableDeferred<Outcome>>? = null
+    private val lock = Any()
+    private var inFlight: Deferred<Offer?>? = null
 
     suspend fun checkIfDue(): Offer? {
-        var abandoned: CompletableDeferred<Outcome>? = null // the check this trigger waited on, once it was given up
-        while (true) {
-            val (shared, leads) = lock.withLock {
-                val replaced = abandoned?.let { a -> replacement?.takeIf { it.first === a }?.second }
-                val running = replaced ?: inFlight
-                when {
-                    running != null -> running to false
-                    abandoned == null && !state.read().isDue(clock()) -> return null
-                    else -> CompletableDeferred<Outcome>().also { next ->
-                        abandoned?.let { replacement = it to next }
-                        inFlight = next
-                    } to true
+        val check = synchronized(lock) {
+            inFlight ?: run {
+                if (!state.read().isDue(clock())) return null
+                // Lazy, so the request starts outside the lock.
+                scope.async(start = CoroutineStart.LAZY) { fetch() }.also { started ->
+                    inFlight = started
+                    started.invokeOnCompletion { synchronized(lock) { if (inFlight === started) inFlight = null } }
                 }
-            }
-            if (!leads) {
-                when (val outcome = shared.await()) {
-                    is Outcome.Done -> return outcome.offer
-                    Outcome.Abandoned -> {
-                        abandoned = shared
-                        continue
-                    }
-                }
-            }
-            var outcome: Outcome = Outcome.Abandoned
-            try {
-                val offer = fetch()
-                outcome = Outcome.Done(offer)
-                return offer
-            } finally {
-                withContext(NonCancellable) { lock.withLock { inFlight = null } }
-                shared.complete(outcome)
             }
         }
+        check.start()
+        return check.await()
     }
 
     private suspend fun fetch(): Offer? {

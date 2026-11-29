@@ -120,7 +120,7 @@ class UpdateCheckerTest {
     fun aCheckRecordsTheAttemptAndReturnsTheOffer() = runTest {
         val state = FakeState()
         val source = FakeSource { HttpReply(200, emptyMap(), release("v0.2.0")) }
-        val checker = UpdateChecker(source, state, installed = "0.1.4", clock = { 7 * day })
+        val checker = UpdateChecker(source, state, installed = "0.1.4", scope = backgroundScope, clock = { 7 * day })
         assertEquals("0.2.0", checker.checkIfDue()?.version)
         assertEquals(7 * day, state.schedule.lastAttempt)
         assertNull(checker.checkIfDue())
@@ -131,7 +131,7 @@ class UpdateCheckerTest {
     fun aFailedRequestShowsNothingAndWaitsADay() = runTest {
         val state = FakeState()
         val source = FakeSource { throw java.io.IOException("offline") }
-        val checker = UpdateChecker(source, state, installed = "0.1.4", clock = { 7 * day })
+        val checker = UpdateChecker(source, state, installed = "0.1.4", scope = backgroundScope, clock = { 7 * day })
         assertNull(checker.checkIfDue())
         assertEquals(7 * day, state.schedule.lastAttempt)
     }
@@ -140,7 +140,7 @@ class UpdateCheckerTest {
     fun aRateLimitedReplyStoresTheRetryTime() = runTest {
         val state = FakeState()
         val source = FakeSource { HttpReply(429, mapOf("Retry-After" to "3600"), "") }
-        val checker = UpdateChecker(source, state, installed = "0.1.4", clock = { 7 * day })
+        val checker = UpdateChecker(source, state, installed = "0.1.4", scope = backgroundScope, clock = { 7 * day })
         assertNull(checker.checkIfDue())
         assertEquals(7 * day + 3_600_000, state.schedule.notBefore)
     }
@@ -149,7 +149,7 @@ class UpdateCheckerTest {
     fun concurrentTriggersShareOneRequest() = runTest {
         val state = FakeState()
         val source = FakeSource(open = false) { HttpReply(200, emptyMap(), release("v0.2.0")) }
-        val checker = UpdateChecker(source, state, installed = "0.1.4", clock = { 7 * day })
+        val checker = UpdateChecker(source, state, installed = "0.1.4", scope = backgroundScope, clock = { 7 * day })
         val pending = List(3) { async { checker.checkIfDue() } }
         runCurrent()
         source.gate.complete(Unit)
@@ -159,10 +159,10 @@ class UpdateCheckerTest {
     }
 
     @Test
-    fun whenTheRunningCheckIsCancelledAWaitingTriggerRunsItsOwn() = runTest {
+    fun aCancelledTriggerLeavesTheCheckRunningForTheOthers() = runTest {
         val state = FakeState()
         val source = FakeSource(open = false) { HttpReply(200, emptyMap(), release("v0.2.0")) }
-        val checker = UpdateChecker(source, state, installed = "0.1.4", clock = { 7 * day })
+        val checker = UpdateChecker(source, state, installed = "0.1.4", scope = backgroundScope, clock = { 7 * day })
         val pending = List(3) { async { checker.checkIfDue() } }
         runCurrent()
         pending[0].cancel() // the screen that started the check went away mid-request
@@ -170,38 +170,41 @@ class UpdateCheckerTest {
         source.gate.complete(Unit)
         val results = pending.drop(1).awaitAll()
         assertEquals(listOf("0.2.0", "0.2.0"), results.map { it?.version })
-        assertEquals(2, source.calls)
+        assertEquals(1, source.calls)
         assertEquals(7 * day, state.schedule.lastAttempt)
     }
 
     @Test
-    fun aCancelledCheckEndsCancelledAndCountsAsTheDaysAttempt() = runTest {
+    fun aCancelledTriggerEndsCancelledWhileTheCheckFinishes() = runTest {
         val state = FakeState()
-        val source = FakeSource(open = false) { HttpReply(200, emptyMap(), release("v0.2.0")) }
-        val checker = UpdateChecker(source, state, installed = "0.1.4", clock = { 7 * day })
-        val leader = async { checker.checkIfDue() }
+        val source = FakeSource(open = false) { HttpReply(429, mapOf("Retry-After" to "3600"), "") }
+        val checker = UpdateChecker(source, state, installed = "0.1.4", scope = backgroundScope, clock = { 7 * day })
+        val trigger = async { checker.checkIfDue() }
         runCurrent()
-        leader.cancel()
+        trigger.cancel()
         runCurrent()
-        assertTrue(leader.isCancelled)
-        // The request may have reached GitHub, so it counts: the next trigger waits a day.
-        assertEquals(7 * day, state.schedule.lastAttempt)
+        assertTrue(trigger.isCancelled)
+        assertEquals(7 * day, state.schedule.lastAttempt) // recorded before the request went out
         source.gate.complete(Unit)
+        runCurrent()
+        assertEquals(7 * day + 3_600_000, state.schedule.notBefore) // the reply still arrived and counted
         assertNull(checker.checkIfDue())
         assertEquals(1, source.calls)
     }
 
     @Test
-    fun theTriggersThatWaitedOnACancelledCheckShareOneReplacement() = runTest {
+    fun triggersCancelledOneAfterAnotherNeverStartASecondRequest() = runTest {
         val state = FakeState()
         val source = FakeSource(open = false) { HttpReply(200, emptyMap(), release("v0.2.0")) }
-        val checker = UpdateChecker(source, state, installed = "0.1.4", clock = { 7 * day })
+        val checker = UpdateChecker(source, state, installed = "0.1.4", scope = backgroundScope, clock = { 7 * day })
         val pending = List(3) { async { checker.checkIfDue() } }
         runCurrent()
-        source.gate.complete(Unit) // the replacement answers at once, before the last waiter resumes
         pending[0].cancel()
-        val results = pending.drop(1).awaitAll()
-        assertEquals(listOf("0.2.0", "0.2.0"), results.map { it?.version })
-        assertEquals(2, source.calls)
+        runCurrent()
+        pending[1].cancel()
+        runCurrent()
+        source.gate.complete(Unit)
+        assertEquals("0.2.0", pending[2].await()?.version)
+        assertEquals(1, source.calls)
     }
 }
