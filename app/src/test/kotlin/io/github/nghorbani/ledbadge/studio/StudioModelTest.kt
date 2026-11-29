@@ -537,6 +537,59 @@ class StudioModelTest {
     }
 
     @Test
+    fun aMessageGetsItsOwnEffectInItsPlaceAndItsBankOpens() = runTest {
+        val session = MemorySession()
+        val studio = model(session = session)
+        studio.open()
+        runCurrent()
+        studio.clearBank(6)
+        studio.clearBank(7)
+        studio.applyEffect(Effect(BankMode.SCROLL_RIGHT, speed = 3, blink = false, border = false))
+        val before = studio.state.value.project!!
+        val laser = Effect(BankMode.LASER, speed = 5, blink = true, border = false)
+        assertTrue(studio.setMessageEffect(1, laser))
+        val s = studio.state.value
+        assertEquals(1, s.bank)
+        assertEquals(1, session.bank)
+        val banks = s.project!!.banks
+        assertEquals(listOf(before.banks[0].messages[1]), banks[1].messages)
+        assertEquals(laser, Effects.of(banks[1]))
+        assertEquals(before.banks[0].messages.take(1), banks[0].messages)
+        assertEquals(before.banks[0].messages.drop(2), banks[2].messages)
+        assertEquals(Effects.of(before.banks[0]), Effects.of(banks[2]))
+        assertEquals(before.banks[1], banks[3])
+        // "Back to scroll" on the message's bank scrolls the way its old bank did.
+        studio.backToScroll()
+        assertEquals(BankMode.SCROLL_RIGHT, studio.state.value.project!!.banks[1].mode)
+    }
+
+    @Test
+    fun aMessageKeepsItsBankWhenItsEffectIsUnchangedOrThereIsNoRoom() = runTest {
+        val studio = model()
+        studio.open()
+        runCurrent()
+        val before = studio.state.value.project!!
+        assertTrue(studio.setMessageEffect(1, Effects.of(before.banks[0])))
+        assertEquals(before, studio.state.value.project)
+        assertFalse(studio.setMessageEffect(1, Effect(BankMode.LASER, speed = 5, blink = false, border = false)))
+        assertEquals(before, studio.state.value.project)
+        assertEquals(0, studio.state.value.bank)
+    }
+
+    @Test
+    fun everyBankHasAStillThumbnailThatFollowsItsEdits() = runTest {
+        val studio = model()
+        studio.open()
+        runCurrent()
+        val banks = studio.state.value.project!!.banks
+        assertEquals(banks.map { renderer.render(it) }, studio.state.value.thumbnails)
+        studio.setMessage(0, "HI")
+        runCurrent()
+        assertEquals(renderer.render(studio.state.value.project!!.banks[0]), studio.state.value.thumbnails[0])
+        assertEquals(renderer.render(banks[3]), studio.state.value.thumbnails[3])
+    }
+
+    @Test
     fun typingDoesNotRewriteTheSavedBankEachTime() = runTest {
         var bankWrites = 0
         val session = object : StudioSession {

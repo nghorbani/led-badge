@@ -17,11 +17,13 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -29,9 +31,14 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.nghorbani.ledbadge.core.BadgeAssets
@@ -108,11 +115,19 @@ class StudioScreenTest {
         }
     }
 
+    /** A lifecycle the test moves by hand, as the app going away and coming back. */
+    private class TestOwner : LifecycleOwner {
+        val registry = LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
+        override val lifecycle: Lifecycle get() = registry
+    }
+
     private fun start(
         badge: FakeBadge,
         choices: List<EmojiChoice> = emptyList(),
         shown: MutableState<Boolean>? = null,
         haptics: HapticFeedback? = null,
+        reducedMotion: () -> Boolean = { false },
+        owner: LifecycleOwner? = null,
     ): StudioModel {
         val renderer = BankRenderer(TextLayout(BadgeAssets.load(), PaintGlyphRasterizer()))
         val model = StudioModel(
@@ -140,7 +155,10 @@ class StudioScreenTest {
         // The preview animates without end; a paused clock lets the screen count as idle.
         rule.mainClock.autoAdvance = false
         rule.setContent {
-            val screen: @Composable () -> Unit = { MaterialTheme { StudioScreen(model, choices, onUsbTest = {}) } }
+            val studio: @Composable () -> Unit = { MaterialTheme { StudioScreen(model, choices, onUsbTest = {}, reducedMotion = reducedMotion) } }
+            val screen: @Composable () -> Unit = {
+                if (owner == null) studio() else CompositionLocalProvider(LocalLifecycleOwner provides owner, content = studio)
+            }
             val withHaptics: @Composable () -> Unit = {
                 if (haptics == null) screen() else CompositionLocalProvider(LocalHapticFeedback provides haptics, content = screen)
             }
@@ -169,10 +187,30 @@ class StudioScreenTest {
         rule.waitForIdle()
     }
 
+    /** Taps [text] in the open menu; the open bank's own button carries the word "Effects" too. */
+    private fun tapInMenu(text: String) {
+        rule.onNode(hasText(text) and hasClickAction() and hasAnyAncestor(isPopup())).performClick()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+    }
+
+    /**
+     * Scrolls the bank list (not the emoji bar, which scrolls sideways) to the item with [key]
+     * ("bank0" to "bank7"), then to [matcher] inside it. A search through a list that is not yet
+     * composed never ends on this screen, so the key comes first.
+     */
+    private fun scrollTo(key: String, matcher: SemanticsMatcher? = null) {
+        val list = rule.onNode(hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+        list.performScrollToKey(key)
+        if (matcher != null) list.performScrollToNode(matcher)
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+    }
+
     @Test
     fun theEffectsSheetTurnsABankToLaserAndBackToScroll() {
         val model = start(FakeBadge(SendResult.Sent(110, viaSetReport = false)))
-        rule.onNodeWithText("Scroll left · speed 4").assertExists()
+        assertEquals(BankMode.SCROLL_LEFT, model.state.value.project!!.banks[0].mode)
         tap("Effects")
         tap("Laser")
         tap("Done")
@@ -201,7 +239,7 @@ class StudioScreenTest {
         val model = start(FakeBadge(SendResult.Sent(110, viaSetReport = false)))
         val before = model.state.value.project!!.banks
         tap("Arrange")
-        rule.onNode(hasText("Badge space", substring = true)).assertExists()
+        rule.onNode(hasText("100%") and hasClickAction()).assertExists() // the sheet's brightness chips
         tapLabel("Actions for bank 1")
         tap("Move down")
         waitFor { model.state.value.project!!.banks[1] == before[0] }
@@ -278,10 +316,9 @@ class StudioScreenTest {
         // The keyboard opens and the list scrolls to keep the field in view; a tap before that settles
         // lands on whatever moved under it.
         rule.mainClock.advanceTimeBy(1_000)
-        rule.onNode(hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
-            .performScrollToNode(hasContentDescription("Remove message 1"))
-        rule.mainClock.advanceTimeBy(1_000)
-        rule.onNode(hasContentDescription("Remove message 1")).performClick()
+        scrollTo("bank0", hasContentDescription("Actions for message 1"))
+        tapLabel("Actions for message 1")
+        tapInMenu("Remove")
         waitFor { model.state.value.project!!.banks[0].messages == before.drop(1) }
         rule.mainClock.advanceTimeBy(1_000) // let the bars settle above the keyboard
         rule.onNode(hasContentDescription("Badge emoji mug")).performClick()
@@ -336,11 +373,11 @@ class StudioScreenTest {
         }
         waitFor { model.state.value.bank == 2 }
         rule.onNodeWithText("Bank 3 is empty").assertExists()
-        rule.onNode(hasContentDescription("Remove message 1")).assertDoesNotExist()
+        rule.onNode(hasContentDescription("Actions for message 1")).assertDoesNotExist()
         rule.onNodeWithText("Add message").assertDoesNotExist()
         rule.onNode(hasSetTextAction() and hasText("Message 1")).performTextInput("YO")
         waitFor { model.state.value.project!!.banks[2].messages == listOf("YO") }
-        rule.onNode(hasContentDescription("Remove message 1")).assertExists()
+        rule.onNode(hasContentDescription("Actions for message 1")).assertExists()
     }
 
     @Test
@@ -446,6 +483,107 @@ class StudioScreenTest {
         rule.onNode(hasContentDescription("Badge preview, bank 1, Still: DANCE LIKE NOBODY'S FILMING dance up")).assertExists()
         rule.onNode(hasContentDescription("Pause preview")).assertDoesNotExist()
         rule.onNode(hasContentDescription("Play preview")).assertDoesNotExist()
+    }
+
+    @Test
+    fun aMessageGetsItsOwnEffectFromItsMenuAndKeepsItsPlace() {
+        val model = start(FakeBadge(SendResult.Sent(110, viaSetReport = false)))
+        rule.runOnIdle {
+            model.clearBank(6)
+            model.clearBank(7)
+        }
+        val before = model.state.value.project!!.banks[0].messages
+        scrollTo("bank0", hasContentDescription("Actions for message 2"))
+        tapLabel("Actions for message 2")
+        tapInMenu("Effects")
+        rule.onNodeWithText("Effects for message 2").assertExists()
+        tap("Laser")
+        tap("Done")
+        waitFor { model.state.value.bank == 1 }
+        val banks = model.state.value.project!!.banks
+        assertEquals(listOf(before[0]), banks[0].messages)
+        assertEquals(listOf(before[1]), banks[1].messages)
+        assertEquals(BankMode.LASER, banks[1].mode)
+        assertEquals(before.drop(2), banks[2].messages)
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        rule.onNode(hasContentDescription("Badge preview, bank 2, Laser:", substring = true)).assertExists()
+    }
+
+    @Test
+    fun aMessageEffectWithoutAnEmptyBankSaysSoAndChangesNothing() {
+        val model = start(FakeBadge(SendResult.Sent(110, viaSetReport = false)))
+        val before = model.state.value.project
+        scrollTo("bank0", hasContentDescription("Actions for message 2"))
+        tapLabel("Actions for message 2")
+        tapInMenu("Effects")
+        tap("Laser")
+        tap("Done") // Party A uses all eight banks
+        rule.onNodeWithText("Not enough empty banks. Clear one to give this message its own effect.").assertExists()
+        assertEquals(before, model.state.value.project)
+    }
+
+    @Test
+    fun aMessageAloneInItsBankOpensTheBanksOwnEffects() {
+        val model = start(FakeBadge(SendResult.Sent(110, viaSetReport = false)))
+        rule.runOnIdle {
+            model.clearBank(2)
+            model.selectBank(2)
+            model.setMessage(0, "YO")
+        }
+        waitFor { model.state.value.project!!.banks[2].messages == listOf("YO") }
+        scrollTo("bank2", hasContentDescription("Actions for message 1"))
+        tapLabel("Actions for message 1")
+        tapInMenu("Effects")
+        rule.onNodeWithText("Effects for message 1").assertDoesNotExist()
+        rule.onNode(hasText("Animation") and hasClickAction()).assertExists() // the bank sheet's Text or Animation choice
+    }
+
+    @Test
+    fun tappingABankRowOpensThatBank() {
+        val model = start(FakeBadge(SendResult.Sent(110, viaSetReport = false)))
+        val row = hasContentDescription("Bank 3,", substring = true) and hasClickAction()
+        scrollTo("bank2", row)
+        rule.onNode(row).performClick()
+        waitFor { model.state.value.bank == 2 }
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        rule.onNode(hasContentDescription("Badge preview, bank 3,", substring = true)).assertExists()
+    }
+
+    @Test
+    fun aPausedPreviewKeepsItsPlaceWhenTheScreenIsRecreated() {
+        val shown = mutableStateOf(true)
+        start(FakeBadge(SendResult.Sent(110, viaSetReport = false)), shown = shown)
+        rule.mainClock.advanceTimeBy(6_000) // the strip scrolls well in
+        tapLabel("Pause preview")
+        val before = rule.onNodeWithTag(PREVIEW).captureToImage().asAndroidBitmap()
+        assertTrue("the paused preview shows lights", litRedPixels(before) > 0)
+        rule.runOnIdle { shown.value = false } // a rotation: the screen goes and comes back
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        rule.runOnIdle { shown.value = true }
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        rule.onNode(hasContentDescription("Play preview")).assertExists()
+        val after = rule.onNodeWithTag(PREVIEW).captureToImage().asAndroidBitmap()
+        assertTrue("the paused preview shows the same lights after a recreate", before.sameAs(after))
+    }
+
+    @Test
+    fun turningOnRemoveAnimationsWhileAwayPausesThePreviewOnReturn() {
+        var reduced = false
+        val owner = TestOwner()
+        start(FakeBadge(SendResult.Sent(110, viaSetReport = false)), reducedMotion = { reduced }, owner = owner)
+        rule.onNode(hasContentDescription("Pause preview")).assertExists()
+        rule.runOnIdle {
+            owner.registry.currentState = Lifecycle.State.STARTED
+            reduced = true
+            owner.registry.currentState = Lifecycle.State.RESUMED
+        }
+        rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
+        rule.onNode(hasContentDescription("Play preview")).assertExists()
     }
 
     @Test

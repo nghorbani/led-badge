@@ -100,7 +100,10 @@ class TextLayout(private val assets: BadgeAssets, private val rasterizer: GlyphR
     }
 
     companion object {
-        private val SHORTCODE: Pattern = Pattern.compile(":([a-z0-9_]{1,32}):")
+        /** A shortcode: a colon, a sprite name of 1 to 32 lowercase letters, digits or underscores, a colon. */
+        const val SHORTCODE_PATTERN = ":([a-z0-9_]{1,32}):"
+
+        private val SHORTCODE: Pattern = Pattern.compile(SHORTCODE_PATTERN)
 
         /** What a character with no glyph and no phone font looks like: an empty box. */
         private val MISSING = Bitmap1.fromRows(listOf("#####") + List(7) { "#...#" } + listOf("#####"), top = 1)

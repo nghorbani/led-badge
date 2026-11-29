@@ -27,6 +27,15 @@ object Effects {
     fun hiddenMessages(bank: Bank): List<Int> =
         if (BankMode.isSingleMessage(bank.mode)) (1 until bank.messages.size).toList() else emptyList()
 
+    /**
+     * True when [message] plays in a bank with other messages, so an effect of its own needs a bank
+     * of its own ([Banks.split]). A message alone in its bank, or the one a one-message effect
+     * shows, already decides its bank's effect.
+     */
+    fun sharesBank(bank: Bank, message: Int): Boolean =
+        bank.mode != BankMode.ANIMATION && message in bank.messages.indices && bank.messages.size >= 2 &&
+            !(BankMode.isSingleMessage(bank.mode) && message == 0)
+
     fun speedKind(mode: Int) = when {
         mode in BankMode.SCROLL -> SpeedKind.SCROLL
         mode == BankMode.ANIMATION -> SpeedKind.FRAMES
@@ -56,7 +65,21 @@ class ScrollMemory {
         directions.clear()
         directions.putAll(moved)
     }
+
+    /** After [Banks.split]: each remembered direction goes where [places] says its bank went. */
+    fun remap(places: List<Int?>) {
+        val moved = directions.mapNotNull { (bank, mode) -> places.getOrNull(bank)?.let { it to mode } }
+        directions.clear()
+        directions.putAll(moved)
+    }
 }
+
+/**
+ * The result of [Banks.split]: the project, the message's new bank ([opened]), where each bank went
+ * ([places], null for an empty bank that made room; the split bank's entry is its first part that
+ * keeps the old effect) and the second such part, if the messages after the one split off needed it.
+ */
+class Split(val project: Project, val opened: Int, val places: List<Int?>, val rest: Int?)
 
 object Banks {
     fun isEmpty(bank: Bank) = bank.messages.all { it.isEmpty() } && bank.frames.isEmpty()
@@ -77,11 +100,63 @@ object Banks {
 
     /** Copies bank [index] into the next empty bank after it; null when every bank is in use. */
     fun duplicate(project: Project, index: Int): Pair<Project, Int>? {
-        val slot = (1 until BadgeLimits.BANKS).map { (index + it) % BadgeLimits.BANKS }
-            .firstOrNull { isEmpty(project.banks[it]) } ?: return null
+        val slot = nextEmpty(project, index) ?: return null
         val banks = project.banks.toMutableList().also { it[slot] = project.banks[index] }
         return project.copy(banks = banks) to slot
     }
+
+    /**
+     * Gives message [message] of bank [bank] its own [effect]. The badge keeps one effect per bank, so
+     * the message gets a bank of its own in the place it plays: in a scrolling bank the messages
+     * before it keep the bank, the message follows, then the messages after it in a bank with the
+     * old effect; a message a one-message effect leaves out follows its bank. The nearest empty
+     * banks after the split, then before it, make room. Null when [Effects.sharesBank] is false or
+     * there are not enough empty banks.
+     */
+    fun split(project: Project, bank: Int, message: Int, effect: Effect): Split? {
+        val source = project.banks[bank]
+        if (!Effects.sharesBank(source, message)) return null
+        val own = Effects.apply(source.copy(messages = listOf(source.messages[message]), frames = emptyList()), effect)
+        // The parts in play order; the frames stay with the first part that keeps the old effect.
+        val parts = if (BankMode.isSingleMessage(source.mode)) {
+            listOf(Messages.remove(source, message), own)
+        } else {
+            val before = source.messages.take(message)
+            val after = source.messages.drop(message + 1)
+            listOfNotNull(
+                before.takeIf { it.isNotEmpty() }?.let { source.copy(messages = it) },
+                own,
+                after.takeIf { it.isNotEmpty() }?.let { source.copy(messages = it, frames = if (before.isEmpty()) source.frames else emptyList()) },
+            )
+        }
+        val extra = parts.size - 1
+        val room = ((bank + 1 until BadgeLimits.BANKS) + (bank - 1 downTo 0)).filter { isEmpty(project.banks[it]) }.take(extra)
+        if (room.size < extra) return null
+        val banks = mutableListOf<Bank>()
+        val places = MutableList<Int?>(BadgeLimits.BANKS) { null }
+        var opened = 0
+        var rest: Int? = null
+        for (i in 0 until BadgeLimits.BANKS) {
+            when {
+                i in room -> continue
+                i != bank -> places[i] = banks.size
+                else -> for (part in parts) {
+                    when {
+                        part === own -> opened = banks.size
+                        places[bank] == null -> places[bank] = banks.size
+                        else -> rest = banks.size
+                    }
+                    banks += part
+                }
+            }
+            if (i != bank) banks += project.banks[i]
+        }
+        return Split(project.copy(banks = banks), opened, places, rest)
+    }
+
+    /** The first empty bank after [index], wrapping round; null when every other bank is in use. */
+    private fun nextEmpty(project: Project, index: Int): Int? =
+        (1 until BadgeLimits.BANKS).map { (index + it) % BadgeLimits.BANKS }.firstOrNull { isEmpty(project.banks[it]) }
 
     /** Empties the bank's messages and frames; its effect settings stay. */
     fun clear(project: Project, index: Int): Project {

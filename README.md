@@ -10,12 +10,14 @@ Berrybase LED Name Tag. Bluetooth badges are not supported.
 
 ## Status
 
-Work in progress. From version 0.2.0 the app opens on the Studio: pick one of the eight banks,
-watch it on a large preview drawn as the badge's lights, type the messages, add badge emojis from
-the bar above the keyboard, and send all eight banks over a USB-C OTG cable. Projects are saved as
-you type; Party A and Party B come in as projects on the first start. The effect, speed and bank
-order settings, the chosen look and the frame and pixel editors follow; the USB test is one tap
-away from the Studio. Underneath, the Kotlin core lays out text with emojis and sprites, renders
+Work in progress. The app opens on the Studio: the badge's memory as eight bank rows with still
+thumbnails. Tap a bank to open it with a large preview drawn as the badge's lights, type the
+messages, add badge emojis from the bar above the keyboard, and send all eight banks over a USB-C
+OTG cable. The Effects sheet sets a bank's effect, speed, blink and border, and a message's menu
+gives that one message an effect of its own (it gets a bank of its own in its place). Arrange
+moves, duplicates and clears banks and sets the brightness. Projects are saved as you type; Party
+A and Party B come in as projects on the first start. The frame and pixel editors follow; the USB
+test is one tap away from the Studio. Underneath, the Kotlin core lays out text with emojis and sprites, renders
 the banks and encodes them; it reproduces both party sets byte for byte.
 
 ## Text on the badge

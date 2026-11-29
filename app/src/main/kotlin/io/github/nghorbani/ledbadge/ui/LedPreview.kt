@@ -15,7 +15,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -31,6 +30,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import io.github.nghorbani.ledbadge.R
 import io.github.nghorbani.ledbadge.core.BadgeLimits
@@ -76,16 +76,13 @@ fun shownStart(strip: Bitmap1, motion: PreviewMotion, elapsedMs: Long, playing: 
 
 /**
  * The large LED preview of one bank on a dark panel, whatever the app's theme. The strip is kept
- * at one pixel per light, and only the 44 visible columns are drawn each frame. A moving bank has
- * a pause button; with "Remove animations" on, it starts paused, showing the start of the bank.
+ * at one pixel per light, and only the 44 visible columns are drawn each frame. A moving bank runs
+ * while [playing]; its position survives a rotation and starts over when the content changes.
  */
 @Composable
-fun LedPreview(strip: Bitmap1?, motion: PreviewMotion, description: String, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val calm = remember { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
-    var playing by rememberSaveable { mutableStateOf(!calm) }
+fun LedPreview(strip: Bitmap1?, motion: PreviewMotion, description: String, playing: Boolean, modifier: Modifier = Modifier) {
     val moving = strip != null && motion != PreviewMotion.Still
-    var elapsed by remember(strip, motion) { mutableLongStateOf(0L) }
+    var elapsed by rememberSaveable(strip, motion) { mutableLongStateOf(0L) }
     if (moving && playing) {
         LaunchedEffect(strip, motion) {
             // A pause keeps the time shown, so Play goes on from there.
@@ -93,40 +90,51 @@ fun LedPreview(strip: Bitmap1?, motion: PreviewMotion, description: String, modi
             while (true) withFrameNanos { elapsed = (it - start) / 1_000_000 }
         }
     }
-    Box(modifier.fillMaxWidth()) {
-        Canvas(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(VISIBLE_COLUMNS / 11f * 0.9f)
-                .background(PANEL, RoundedCornerShape(16.dp))
-                .padding(12.dp)
-                .semantics { contentDescription = description },
-        ) {
-            val pitch = minOf(size.width / VISIBLE_COLUMNS, size.height / Bitmap1.HEIGHT)
-            val radius = pitch * 0.38f
-            val left = (size.width - pitch * VISIBLE_COLUMNS) / 2
-            val top = (size.height - pitch * Bitmap1.HEIGHT) / 2
-            val first = strip?.let { shownStart(it, motion, elapsed, playing) } ?: 0
-            for (y in 0 until Bitmap1.HEIGHT) {
-                for (c in 0 until VISIBLE_COLUMNS) {
-                    val x = first + c
-                    val lit = strip != null && x in 0 until strip.width && strip[x, y]
-                    drawCircle(if (lit) LED_ON else LED_OFF, radius, Offset(left + pitch * (c + 0.5f), top + pitch * (y + 0.5f)))
-                }
+    Canvas(
+        modifier
+            .fillMaxWidth()
+            .aspectRatio(VISIBLE_COLUMNS / 11f * 0.9f)
+            .background(PANEL, RoundedCornerShape(16.dp))
+            .padding(12.dp)
+            .testTag(PREVIEW)
+            .semantics { contentDescription = description },
+    ) {
+        val pitch = minOf(size.width / VISIBLE_COLUMNS, size.height / Bitmap1.HEIGHT)
+        val radius = pitch * 0.38f
+        val left = (size.width - pitch * VISIBLE_COLUMNS) / 2
+        val top = (size.height - pitch * Bitmap1.HEIGHT) / 2
+        val first = strip?.let { shownStart(it, motion, elapsed, playing) } ?: 0
+        for (y in 0 until Bitmap1.HEIGHT) {
+            for (c in 0 until VISIBLE_COLUMNS) {
+                val x = first + c
+                val lit = strip != null && x in 0 until strip.width && strip[x, y]
+                drawCircle(if (lit) LED_ON else LED_OFF, radius, Offset(left + pitch * (c + 0.5f), top + pitch * (y + 0.5f)))
             }
         }
-        if (moving) {
-            val label = stringResource(if (playing) R.string.preview_pause else R.string.preview_play)
-            Box(
-                Modifier
-                    .align(Alignment.BottomEnd)
-                    .size(48.dp)
-                    .clickable(role = Role.Button) { playing = !playing }
-                    .semantics { contentDescription = label },
-                contentAlignment = Alignment.Center,
-            ) { PlayPause(playing) }
-        }
     }
+}
+
+/** The large preview, for tests. */
+internal const val PREVIEW = "preview"
+
+/** Play and pause for the large preview; it sits beside the panel, so it never covers a light. */
+@Composable
+fun PreviewPlayButton(playing: Boolean, onToggle: () -> Unit) {
+    val label = stringResource(if (playing) R.string.preview_pause else R.string.preview_play)
+    Box(
+        Modifier
+            .size(48.dp)
+            .clickable(role = Role.Button, onClick = onToggle)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { PlayPause(playing) }
+}
+
+/** The phone's "Remove animations" (animator duration scale 0), read anew each time it is called. */
+@Composable
+fun systemReducedMotion(): () -> Boolean {
+    val resolver = LocalContext.current.contentResolver
+    return remember(resolver) { { Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f } }
 }
 
 /** Two bars while it plays (tap to pause), a triangle while paused (tap to play). */

@@ -9,7 +9,19 @@
     <string name="bank_empty">Bank %1$d is empty</string>
     <string name="message">Message %1$d</string>
     <string name="add_message">Add message</string>
-    <string name="remove_message">Remove message %1$d</string>
+    <string name="message_actions">Actions for message %1$d</string>
+    <string name="remove">Remove</string>
+    <string name="message_effect_none">Not enough empty banks. Clear one to give this message its own effect.</string>
+    <string name="effects_for_message">Effects for message %1$d</string>
+    <string name="message_effect_note">The badge plays one effect per bank, so this message gets a bank of its own and keeps its place in the show.</string>
+    <string name="bank_short">M%1$d</string>
+    <string name="bank_row">Bank %1$d, %2$s, %3$s: %4$s</string>
+    <string name="contents_share">%1$s · %2$d%% of memory</string>
+    <string name="bank_plays_all">Shown one after another, all at speed %1$d</string>
+    <plurals name="messages">
+        <item quantity="one">%1$d message</item>
+        <item quantity="other">%1$d messages</item>
+    </plurals>
     <string name="not_shown">Kept, not shown with this effect</string>
     <plurals name="animation_bank">
         <item quantity="one">This bank shows %1$d animation frame. The frame editor comes in a later version.</item>

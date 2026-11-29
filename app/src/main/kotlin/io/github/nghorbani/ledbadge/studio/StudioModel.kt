@@ -67,6 +67,8 @@ data class StudioState(
     val saveFailed: Boolean = false,
     /** The bank (0-based) just cleared, while its undo is still possible. */
     val cleared: Int? = null,
+    /** Every bank as the badge draws it, one pixel per light, for the bank rows; empty until the first compile. */
+    val thumbnails: List<Bitmap1?> = emptyList(),
     /** The open bank's messages as the badge will draw them, for the field hints; empty while it compiles. */
     val hints: List<MessageHints> = emptyList(),
     /** The first-start tip on how to plug the badge in; it goes when closed or after a send went through. */
@@ -227,6 +229,28 @@ class StudioModel(
         return true
     }
 
+    /**
+     * Gives message [message] of the open bank its own [effect]: it moves into a bank of its own in
+     * the place it plays ([Banks.split]) and that bank opens. True when done or when the effect is the
+     * bank's already; false when there are not enough empty banks to make room.
+     */
+    fun setMessageEffect(message: Int, effect: Effect): Boolean {
+        val project = _state.value.project ?: return false
+        val open = _state.value.bank
+        val source = project.banks.getOrNull(open) ?: return false
+        if (effect.mode !in BankMode.ALL || effect.mode == BankMode.ANIMATION || effect.speed !in BadgeLimits.SPEEDS) return false
+        if (effect == Effects.of(source)) return true
+        val split = Banks.split(project, open, message, effect) ?: return false
+        scrollMemory.remap(split.places)
+        val kept = split.places[open] ?: return false
+        split.rest?.let { scrollMemory.copy(kept, it) }
+        // "Back to scroll" on the message's bank scrolls the way the bank it came from did.
+        scrollMemory.copy(kept, split.opened)
+        scrollMemory.remember(split.opened, source.mode)
+        editProject(bank = split.opened) { split.project }
+        return true
+    }
+
     /** Empties bank [index]; [undoClear] brings it back until the next edit. */
     fun clearBank(index: Int) {
         val bank = _state.value.project?.banks?.getOrNull(index) ?: return
@@ -347,13 +371,25 @@ class StudioModel(
     private fun compile(project: Project) {
         compileJob?.cancel()
         val bank = _state.value.bank
+        // A bank that did not change since the last compile keeps its thumbnail.
+        val before = compiledFor?.banks
+        val thumbnailsBefore = _state.value.thumbnails
         compileJob = scope.launch {
-            val (compiled, preview, hints) = withContext(compileDispatcher) {
+            val result = withContext(compileDispatcher) {
                 val open = project.banks[bank]
-                Triple(compiler().compile(project, clock()), renderer().render(open), MessageHints.of(open, renderer()))
+                Compile(
+                    compiled = compiler().compile(project, clock()),
+                    preview = renderer().render(open),
+                    hints = MessageHints.of(open, renderer()),
+                    thumbnails = project.banks.mapIndexed { i, b ->
+                        if (before?.getOrNull(i) == b && i < thumbnailsBefore.size) thumbnailsBefore[i] else renderer().render(b)
+                    },
+                )
             }
             compiledFor = project
-            _state.update { it.copy(compiled = compiled, preview = preview, hints = hints) }
+            _state.update {
+                it.copy(compiled = result.compiled, preview = result.preview, hints = result.hints, thumbnails = result.thumbnails)
+            }
             refreshBar()
             if (sendQueued) {
                 sendQueued = false
@@ -368,6 +404,9 @@ class StudioModel(
         val progress = (current.sheet as? SendSheet.Sending)?.let { it.sent to it.total }
         _state.update { it.copy(bar = ledger.bar(isConnected, compiled, progress)) }
     }
+
+    /** One compile's results, made off the main thread together. */
+    private class Compile(val compiled: Compiled, val preview: Bitmap1?, val hints: List<MessageHints>, val thumbnails: List<Bitmap1?>)
 
     private companion object {
         const val UNEXPECTED = "Sending stopped unexpectedly. Plug the badge in again and send again."

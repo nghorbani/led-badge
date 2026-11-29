@@ -4,15 +4,18 @@ import android.text.format.DateFormat
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,15 +32,17 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
@@ -50,6 +55,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -93,14 +100,19 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.nghorbani.ledbadge.R
 import io.github.nghorbani.ledbadge.core.Bank
 import io.github.nghorbani.ledbadge.core.BankMode
 import io.github.nghorbani.ledbadge.core.Bitmap1
+import io.github.nghorbani.ledbadge.core.Budget
 import io.github.nghorbani.ledbadge.core.DeviceFacts
 import io.github.nghorbani.ledbadge.send.ContentState
 import io.github.nghorbani.ledbadge.send.SendBar
+import io.github.nghorbani.ledbadge.studio.Banks
 import io.github.nghorbani.ledbadge.studio.Effects
 import io.github.nghorbani.ledbadge.studio.MessageHints
 import io.github.nghorbani.ledbadge.studio.SendSheet
@@ -109,11 +121,38 @@ import io.github.nghorbani.ledbadge.studio.StudioState
 import java.util.Date
 import kotlinx.coroutines.launch
 
-/** The start screen: the open bank's preview, its messages, the badge-emoji bar and the send bar. */
+/**
+ * The start screen: the badge memory as eight bank rows, the open bank unfolded with its preview
+ * and messages, the badge-emoji bar and the send bar. [reducedMotion] reads the phone's "Remove
+ * animations"; tests pass their own.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StudioScreen(model: StudioModel, choices: List<EmojiChoice>, onUsbTest: () -> Unit) {
+fun StudioScreen(
+    model: StudioModel,
+    choices: List<EmojiChoice>,
+    onUsbTest: () -> Unit,
+    reducedMotion: () -> Boolean = systemReducedMotion(),
+) {
     val state by model.state.collectAsStateWithLifecycle()
+    // The open bank's preview runs unless "Remove animations" is on; a pause holds across banks.
+    var playing by rememberSaveable { mutableStateOf(!reducedMotion()) }
+    val currentReducedMotion by rememberUpdatedState(reducedMotion)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        var reduced = currentReducedMotion()
+        // The setting may change while the app is away; turning it on pauses the preview on return.
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val now = currentReducedMotion()
+                if (now && !reduced) playing = false
+                reduced = now
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     // The text fields keep their own cursor; the model holds the text. Reset when the bank changes.
     val fields = remember(state.projectId, state.bank) { mutableStateMapOf<Int, TextFieldValue>() }
@@ -124,6 +163,16 @@ fun StudioScreen(model: StudioModel, choices: List<EmojiChoice>, onUsbTest: () -
     // A sheet belongs to the project it was opened on; another project closes it.
     var effectsOpen by remember(state.projectId) { mutableStateOf(false) }
     var arrangeOpen by remember(state.projectId) { mutableStateOf(false) }
+    // The message whose own Effects sheet is open; it closes with its bank.
+    var messageEffects by remember(state.projectId, state.bank) { mutableStateOf<Int?>(null) }
+    // A message's own effect found too few empty banks; the note goes once the open bank or its messages change.
+    var noRoom by remember(state.projectId, state.bank, bank?.messages?.size) { mutableStateOf(false) }
+    // The rows above the banks: the update row, the save warning and the badge memory line.
+    val rowsAbove = (if (state.offer != null) 1 else 0) + (if (state.saveFailed) 1 else 0) + 1
+    // A bank opened from its row comes into view, with the row above it as a landmark.
+    LaunchedEffect(state.projectId, state.bank) {
+        if (state.project != null) listState.animateScrollToItem((rowsAbove + state.bank - 1).coerceAtLeast(0))
+    }
 
     fun type(index: Int, value: TextFieldValue) {
         fields[index] = value
@@ -172,61 +221,84 @@ fun StudioScreen(model: StudioModel, choices: List<EmojiChoice>, onUsbTest: () -
         Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
                 Modifier.widthIn(max = 600.dp).fillMaxWidth(),
+                state = listState,
                 contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                state.offer?.let { offer -> item { UpdateRow(offer.version, offer.url) } }
-                if (state.saveFailed) item { Text(stringResource(R.string.save_failed), color = MaterialTheme.colorScheme.error) }
-                item { BankChips(state, onSelect = model::selectBank) }
-                item {
-                    LedPreview(
-                        strip = state.preview,
-                        motion = bank?.let(::motionOf) ?: PreviewMotion.Still,
-                        description = previewDescription(state.bank, bank),
-                    )
-                }
-                if (bank != null) {
-                    item { EffectSummary(bank, onOpen = { effectsOpen = true }) }
-                    if (bank.mode == BankMode.ANIMATION) {
-                        item { Text(pluralStringResource(R.plurals.animation_bank, bank.frames.size, bank.frames.size)) }
-                    } else {
-                        if (bank.messages.all { it.isEmpty() }) {
-                            item { Text(stringResource(R.string.bank_empty, state.bank + 1), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                state.offer?.let { offer -> item(key = "offer") { UpdateRow(offer.version, offer.url) } }
+                if (state.saveFailed) item(key = "saveFailed") { Text(stringResource(R.string.save_failed), color = MaterialTheme.colorScheme.error) }
+                item(key = "memory") { BadgeMemory(state.compiled?.budget) }
+                val budget = state.compiled?.budget
+                itemsIndexed(state.project?.banks.orEmpty(), key = { index, _ -> "bank$index" }) { index, each ->
+                    val share = budget?.byteColumns?.getOrNull(index)?.let { it * 100 / Budget.MAX_BYTE_COLUMNS }
+                    if (index != state.bank) {
+                        BankRow(index, each, state.thumbnails.getOrNull(index), share, onOpen = { model.selectBank(index) })
+                        return@itemsIndexed
+                    }
+                    val motion = motionOf(each)
+                    OpenBank(index, each, share, onEffects = { effectsOpen = true }) {
+                        LedPreview(strip = state.preview, motion = motion, description = previewDescription(index, each), playing = playing)
+                        val moving = state.preview != null && motion != PreviewMotion.Still
+                        val together = each.mode in BankMode.SCROLL && each.messages.count { it.isNotBlank() } > 1
+                        if (moving || together) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    if (together) stringResource(R.string.bank_plays_all, each.speed) else "",
+                                    Modifier.weight(1f),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (moving) PreviewPlayButton(playing, onToggle = { playing = !playing })
+                            }
                         }
-                        val hidden = Effects.hiddenMessages(bank).toSet()
+                        if (each.mode == BankMode.ANIMATION) {
+                            Text(pluralStringResource(R.plurals.animation_bank, each.frames.size, each.frames.size))
+                            return@OpenBank
+                        }
+                        if (each.messages.all { it.isEmpty() }) {
+                            Text(stringResource(R.string.bank_empty, index + 1), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        val hidden = Effects.hiddenMessages(each).toSet()
                         // An empty bank offers its first field; typing into it adds the message.
-                        itemsIndexed(bank.messages.ifEmpty { listOf("") }) { index, text ->
-                            Column {
+                        each.messages.ifEmpty { listOf("") }.forEachIndexed { message, text ->
+                            key(message) {
                                 // The messages a one-message effect leaves out are grouped under this line.
-                                if (index == 1 && hidden.isNotEmpty()) NotShownHeader(modeName(bank.mode), onBackToScroll = model::backToScroll)
-                                val value = fields[index]?.takeIf { it.text == text } ?: TextFieldValue(text, TextRange(text.length))
+                                if (message == 1 && hidden.isNotEmpty()) NotShownHeader(modeName(each.mode), onBackToScroll = model::backToScroll)
+                                val value = fields[message]?.takeIf { it.text == text } ?: TextFieldValue(text, TextRange(text.length))
                                 // Hints were found for the text as it was compiled; a newer keystroke waits for its own.
-                                val hint = state.hints.getOrNull(index)?.takeIf { it.text == text && !it.isEmpty }
+                                val hint = state.hints.getOrNull(message)?.takeIf { it.text == text && !it.isEmpty }
                                 val requester = remember { FocusRequester() }
-                                SideEffect { requesters[index] = requester }
+                                SideEffect { requesters[message] = requester }
+                                val real = message < each.messages.size
                                 MessageField(
-                                    index = index,
+                                    index = message,
                                     value = value,
-                                    hidden = index in hidden,
+                                    hidden = message in hidden,
                                     marks = hint?.takeIf { it.aligned }?.let { (it.fallbacks + it.unknown).map { mark -> mark.start until mark.end } }.orEmpty(),
                                     requester = requester,
-                                    onChange = { type(index, it) },
-                                    onFocus = { focused = index },
-                                    onRemove = if (index >= bank.messages.size) null else fun() {
+                                    onChange = { type(message, it) },
+                                    onFocus = { focused = message },
+                                    onRemove = if (!real) null else fun() {
                                         // The fields below move up a place, so no field may keep the focus
                                         // (and the bar's target) of the one removed: the bar types into message 1.
                                         focusManager.clearFocus()
                                         focused = 0
                                         fields.clear()
-                                        model.removeMessage(index)
+                                        model.removeMessage(message)
+                                    },
+                                    // A message that decides its bank's effect edits the bank's; one that shares it gets its own sheet.
+                                    onEffects = if (!real) null else fun() {
+                                        focusManager.clearFocus()
+                                        if (Effects.sharesBank(each, message)) messageEffects = message else effectsOpen = true
                                     },
                                 )
-                                hint?.let { HintLines(it, onPick = { mark -> select(index, mark) }) }
+                                hint?.let { HintLines(it, onPick = { mark -> select(message, mark) }) }
                             }
                         }
+                        if (noRoom) Text(stringResource(R.string.message_effect_none), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         // A one-message effect shows only message 1, so it offers no second field (E7).
-                        if (!BankMode.isSingleMessage(bank.mode) && bank.messages.isNotEmpty()) {
-                            item { TextButton(onClick = model::addMessage) { Text(stringResource(R.string.add_message)) } }
+                        if (!BankMode.isSingleMessage(each.mode) && each.messages.isNotEmpty()) {
+                            TextButton(onClick = model::addMessage) { Text(stringResource(R.string.add_message)) }
                         }
                     }
                 }
@@ -243,6 +315,19 @@ fun StudioScreen(model: StudioModel, choices: List<EmojiChoice>, onUsbTest: () -
             },
             onDismiss = { effectsOpen = false },
         )
+    }
+    messageEffects?.let { message ->
+        if (bank != null && Effects.sharesBank(bank, message)) {
+            EffectsSheet(
+                bank,
+                message = message,
+                onDone = { effect ->
+                    messageEffects = null
+                    noRoom = !model.setMessageEffect(message, effect)
+                },
+                onDismiss = { messageEffects = null },
+            )
+        }
     }
     val project = state.project
     if (arrangeOpen && project != null) {
@@ -390,18 +475,87 @@ private fun UpdateRow(version: String, url: String) {
     }
 }
 
+/** "Badge space 84%" over a row of lights: how full the badge's memory is. */
 @Composable
-private fun BankChips(state: StudioState, onSelect: (Int) -> Unit) {
-    val banks = state.project?.banks.orEmpty()
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        itemsIndexed(banks) { index, bank ->
-            val label = stringResource(R.string.bank, index + 1) + ", " + spoken(bank.messages.firstOrNull().orEmpty())
-            FilterChip(
-                selected = index == state.bank,
-                onClick = { onSelect(index) },
-                label = { Text("${index + 1}") },
-                modifier = Modifier.height(48.dp).semantics { contentDescription = label },
+private fun BadgeMemory(budget: Budget?) {
+    Column {
+        val used = budget?.totalByteColumns ?: 0
+        Text(stringResource(R.string.badge_space, used * 100 / Budget.MAX_BYTE_COLUMNS), style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.height(4.dp))
+        LedDotBar(used.toFloat() / Budget.MAX_BYTE_COLUMNS)
+    }
+}
+
+/** "Scroll left · speed 4": the bank's effect and speed, which hold for every message in it. */
+@Composable
+private fun effectLine(bank: Bank): String = stringResource(R.string.effect_summary, modeName(bank.mode), bank.speed)
+
+/** "6 messages · 13% of memory": what the bank holds and how much of the memory it takes. */
+@Composable
+private fun contentsLine(bank: Bank, share: Int?): String {
+    val holds = when {
+        Banks.isEmpty(bank) -> stringResource(R.string.empty)
+        bank.mode == BankMode.ANIMATION -> pluralStringResource(R.plurals.frames, bank.frames.size, bank.frames.size)
+        else -> pluralStringResource(R.plurals.messages, bank.messages.size, bank.messages.size)
+    }
+    return if (share == null) holds else stringResource(R.string.contents_share, holds, share)
+}
+
+/** A bank's number, its effect and speed, and what it holds; [trailing] is a thumbnail or the Effects button. */
+@Composable
+private fun BankHeader(index: Int, bank: Bank, share: Int?, open: Boolean, trailing: @Composable () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(40.dp).background(if (open) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                stringResource(R.string.bank_short, index + 1),
+                style = MaterialTheme.typography.labelLarge,
+                color = if (open) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
             )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(effectLine(bank), style = MaterialTheme.typography.titleSmall)
+            Text(contentsLine(bank, share), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        trailing()
+    }
+}
+
+/** A closed bank: one row with a still thumbnail; tapping it opens the bank. */
+@Composable
+private fun BankRow(index: Int, bank: Bank, thumbnail: Bitmap1?, share: Int?, onOpen: () -> Unit) {
+    val description = stringResource(R.string.bank_row, index + 1, effectLine(bank), contentsLine(bank, share), spoken(bank.messages.firstOrNull().orEmpty()))
+    Surface(
+        onClick = onOpen,
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = description },
+    ) {
+        Box(Modifier.padding(12.dp)) {
+            BankHeader(index, bank, share, open = false) {
+                LedThumbnail(thumbnail, columns = 30, centred = bank.mode !in BankMode.SCROLL, modifier = Modifier.width(104.dp).height(28.dp))
+            }
+        }
+    }
+}
+
+/** The open bank, unfolded: its header with the Effects button, then [content] (preview and messages). */
+@Composable
+private fun OpenBank(index: Int, bank: Bank, share: Int?, onEffects: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            BankHeader(index, bank, share, open = true) {
+                FilledTonalButton(onClick = onEffects) { Text(stringResource(R.string.effects)) }
+            }
+            content()
         }
     }
 }
@@ -416,6 +570,7 @@ private fun MessageField(
     onChange: (TextFieldValue) -> Unit,
     onFocus: () -> Unit,
     onRemove: (() -> Unit)?,
+    onEffects: (() -> Unit)?,
 ) {
     Column {
         if (hidden) Text(stringResource(R.string.not_shown), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -427,9 +582,16 @@ private fun MessageField(
                 visualTransformation = if (marks.isEmpty()) VisualTransformation.None else Underlined(marks),
                 modifier = Modifier.weight(1f).focusRequester(requester).onFocusChanged { if (it.isFocused) onFocus() },
             )
-            if (onRemove != null) {
-                val remove = stringResource(R.string.remove_message, index + 1)
-                TextButton(onClick = onRemove, modifier = Modifier.semantics { contentDescription = remove }) { Text("✕") }
+            if (onRemove != null || onEffects != null) {
+                Box {
+                    var open by remember { mutableStateOf(false) }
+                    val label = stringResource(R.string.message_actions, index + 1)
+                    TextButton(onClick = { open = true }, modifier = Modifier.semantics { contentDescription = label }) { Text("⋮") }
+                    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                        onEffects?.let { DropdownMenuItem(text = { Text(stringResource(R.string.effects)) }, onClick = { open = false; it() }) }
+                        onRemove?.let { DropdownMenuItem(text = { Text(stringResource(R.string.remove)) }, onClick = { open = false; it() }) }
+                    }
+                }
             }
         }
     }

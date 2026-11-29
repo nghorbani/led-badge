@@ -23,8 +23,18 @@ The renders are in `design/looks/`:
 wide phone. The rejected looks stay in `Theme.kt` so the renders can be made again; they cost
 the app the Fredoka font (about 155 KB) and two unused colour sets.
 
-`design/layouts/` holds three ways to show the eight memory banks and the messages inside them
-(bank tabs, a memory list, a memory map), rendered the same way for the next layout choice.
+`design/layouts/` holds the three ways that were rendered to show the eight memory banks and
+their messages: bank tabs, a **memory list** (picked and built) and a memory map. The memory list
+shows every bank as a row with a still thumbnail; the open bank unfolds in place with the moving
+preview, its messages and the Effects button.
+
+## Messages and effects
+
+The badge plays one effect, speed, blink and border per bank, so every message in a bank plays
+with that bank's effect. Each message's menu has "Effects": for a message that shares its bank,
+the message moves into a bank of its own in the place it plays (the messages after it follow in
+a bank with the old effect), using empty banks for room. A message alone in its bank, or the one
+a Still, Drop, Curtain or Laser bank shows, opens the bank's own Effects sheet.
 
 To render again (headless emulator running, Git Bash):
 
@@ -36,7 +46,6 @@ To render again (headless emulator running, Git Bash):
 MSYS_NO_PATHCONV=1 adb pull /sdcard/Android/data/io.github.nghorbani.ledbadge/files/looks design/
 ```
 
-For the layouts, use `StudioLayoutsCapture`, the argument `layouts=1` and the folder `layouts`.
 Without `leaveApksInstalledAfterRun` the test run uninstalls the app and its files with it.
 
 ## Colour roles

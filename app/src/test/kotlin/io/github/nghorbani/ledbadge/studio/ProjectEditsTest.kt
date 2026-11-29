@@ -17,6 +17,90 @@ class ProjectEditsTest {
 
     private fun project(vararg banks: Bank) = Project(name = "P", banks = banks.toList() + List(8 - banks.size) { Bank() })
 
+    private val laser = Effect(BankMode.LASER, speed = 2, blink = false, border = true)
+
+    @Test
+    fun aMessageWithItsOwnEffectSplitsTheBankInPlayOrder() {
+        val x = Bank(messages = listOf("X"))
+        val p = project(three.copy(speed = 7), x)
+        val split = Banks.split(p, bank = 0, message = 1, effect = laser)!!
+        val banks = split.project.banks
+        assertEquals(three.copy(speed = 7, messages = listOf("ONE")), banks[0]) // the frames stay with the first part
+        assertEquals(Bank(mode = BankMode.LASER, speed = 2, border = true, messages = listOf("TWO")), banks[1])
+        assertEquals(three.copy(speed = 7, messages = listOf("THREE"), frames = emptyList()), banks[2])
+        assertEquals(x, banks[3]) // the next bank moves down; two empty banks made room
+        assertEquals(8, banks.size)
+        assertEquals(1, split.opened)
+        assertEquals(2, split.rest)
+        assertEquals(listOf(0, 3, null, null, 4, 5, 6, 7), split.places)
+    }
+
+    @Test
+    fun theFirstOrLastMessageNeedsOneMoreBank() {
+        val first = Banks.split(project(three), bank = 0, message = 0, effect = laser)!!
+        assertEquals(listOf("ONE"), first.project.banks[0].messages)
+        assertEquals(BankMode.LASER, first.project.banks[0].mode)
+        assertEquals(three.copy(messages = listOf("TWO", "THREE")), first.project.banks[1]) // frames kept
+        assertEquals(0, first.opened)
+        assertEquals(1, first.places[0])
+        assertNull(first.rest)
+
+        val last = Banks.split(project(three), bank = 0, message = 2, effect = laser)!!
+        assertEquals(three.copy(messages = listOf("ONE", "TWO")), last.project.banks[0])
+        assertEquals(listOf("THREE"), last.project.banks[1].messages)
+        assertEquals(1, last.opened)
+    }
+
+    @Test
+    fun aMessageLeftOutByAOneMessageEffectPlaysAfterTheBankItCameFrom() {
+        val shown = three.copy(mode = BankMode.LASER)
+        val scroll = Effect(BankMode.SCROLL_RIGHT, speed = 4, blink = false, border = false)
+        val split = Banks.split(project(shown), bank = 0, message = 1, effect = scroll)!!
+        assertEquals(shown.copy(messages = listOf("ONE", "THREE")), split.project.banks[0])
+        assertEquals(Bank(mode = BankMode.SCROLL_RIGHT, speed = 4, messages = listOf("TWO")), split.project.banks[1])
+        assertEquals(1, split.opened)
+    }
+
+    @Test
+    fun roomComesFromTheNearestEmptyBanksAfterwardsThenBefore() {
+        val filled = Bank(messages = listOf("F"))
+        val banks = List(8) { filled }.toMutableList().also { it[2] = Bank(); it[7] = three.copy(messages = listOf("A", "B")) }
+        val split = Banks.split(Project(name = "P", banks = banks), bank = 7, message = 0, effect = laser)!!
+        assertEquals(listOf("A"), split.project.banks[6].messages)
+        assertEquals(listOf("B"), split.project.banks[7].messages)
+        assertEquals(listOf(0, 1, null, 2, 3, 4, 5, 7), split.places)
+        assertEquals(6, split.opened)
+    }
+
+    @Test
+    fun aMessageThatAlreadyDecidesItsBankOrHasNoRoomDoesNotSplit() {
+        // Alone in its bank, or the one message a one-message effect shows: the bank's own sheet applies.
+        assertFalse(Effects.sharesBank(three.copy(messages = listOf("ONE")), 0))
+        assertFalse(Effects.sharesBank(three.copy(mode = BankMode.LASER), 0))
+        assertTrue(Effects.sharesBank(three.copy(mode = BankMode.LASER), 2))
+        assertTrue(Effects.sharesBank(three, 0))
+        assertFalse(Effects.sharesBank(three.copy(mode = BankMode.ANIMATION), 1))
+        assertFalse(Effects.sharesBank(three, 3))
+        assertNull(Banks.split(project(three.copy(messages = listOf("ONE"))), bank = 0, message = 0, effect = laser))
+        assertNull(Banks.split(project(three.copy(mode = BankMode.ANIMATION)), bank = 0, message = 1, effect = laser))
+        // Every bank in use, or one empty bank when the middle message needs two.
+        assertNull(Banks.split(Project(name = "P", banks = List(8) { three }), bank = 0, message = 1, effect = laser))
+        val oneFree = List(8) { three }.toMutableList().also { it[4] = Bank() }
+        assertNull(Banks.split(Project(name = "P", banks = oneFree), bank = 0, message = 1, effect = laser))
+        assertEquals(1, Banks.split(Project(name = "P", banks = oneFree), bank = 0, message = 2, effect = laser)!!.opened)
+    }
+
+    @Test
+    fun rememberedScrollDirectionsFollowTheirBanksThroughASplit() {
+        val memory = ScrollMemory()
+        memory.remember(1, BankMode.SCROLL_RIGHT)
+        memory.remember(2, BankMode.SCROLL_UP)
+        memory.remap(listOf(0, 3, null, null, 4, 5, 6, 7))
+        assertEquals(BankMode.SCROLL_RIGHT, memory.scrollFor(3))
+        assertEquals(BankMode.SCROLL_LEFT, memory.scrollFor(1))
+        assertEquals(BankMode.SCROLL_LEFT, memory.scrollFor(2))
+    }
+
     @Test
     fun onlySwitchingSeveralMessagesToAOneMessageEffectAsks() {
         assertTrue(Effects.asksFirst(three, BankMode.LASER))

@@ -20,6 +20,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.unit.dp
+import io.github.nghorbani.ledbadge.core.BadgeLimits
+import io.github.nghorbani.ledbadge.core.Bitmap1
 import kotlin.math.roundToInt
 
 /** The heart the launcher icon shows too, 7 lights wide. */
@@ -71,6 +73,26 @@ fun BadgeDrawing(modifier: Modifier = Modifier, highlightButton: Boolean = false
         for (r in 0 until rows) for (c in 0 until cols) {
             val lit = HEART[r].getOrNull(c - heartLeft) == '#'
             drawCircle(if (lit) LED_ON else LED_OFF, pitch * 0.36f, Offset(left + pitch * (c + 0.5f), y0 + pitch * (r + 0.5f)))
+        }
+    }
+}
+
+/**
+ * A still thumbnail of a bank: [columns] columns of [bitmap] as lights on the dark panel, from the
+ * start of a scrolling strip, or from the middle of the first frame when [centred]. Decorative:
+ * the row around it says what the bank holds.
+ */
+@Composable
+fun LedThumbnail(bitmap: Bitmap1?, columns: Int, centred: Boolean, modifier: Modifier = Modifier) {
+    Canvas(modifier.background(PANEL, RoundedCornerShape(6.dp)).padding(3.dp)) {
+        val pitch = minOf(size.width / columns, size.height / Bitmap1.HEIGHT)
+        val left = (size.width - pitch * columns) / 2
+        val top = (size.height - pitch * Bitmap1.HEIGHT) / 2
+        val start = if (centred && bitmap != null) (minOf(bitmap.width, BadgeLimits.FRAME_WIDTH) - columns) / 2 else 0
+        for (y in 0 until Bitmap1.HEIGHT) for (c in 0 until columns) {
+            val x = start + c
+            val lit = bitmap != null && x in 0 until bitmap.width && bitmap[x, y]
+            drawCircle(if (lit) LED_ON else LED_OFF, pitch * 0.38f, Offset(left + pitch * (c + 0.5f), top + pitch * (y + 0.5f)))
         }
     }
 }

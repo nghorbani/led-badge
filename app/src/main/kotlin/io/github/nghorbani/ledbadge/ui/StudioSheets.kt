@@ -69,26 +69,15 @@ fun modeName(mode: Int): String = stringResource(
     },
 )
 
-/** One line under the preview: the effect and its speed, and the way into the Effects sheet. */
-@Composable
-fun EffectSummary(bank: Bank, onOpen: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            stringResource(R.string.effect_summary, modeName(bank.mode), bank.speed),
-            Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyLarge,
-        )
-        TextButton(onClick = onOpen) { Text(stringResource(R.string.effects)) }
-    }
-}
-
 /**
  * The Effects sheet: what the open bank shows and how. Nothing changes until "Done"; back or a
- * swipe down cancels. A one-message effect on a bank with several messages asks first.
+ * swipe down cancels. A one-message effect on a bank with several messages asks first. With
+ * [message] it is that message's own effect, which gives the message a bank of its own; a message
+ * is text, so the Text or Animation choice and the question are left out.
  */
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun EffectsSheet(bank: Bank, onDone: (Effect) -> Unit, onDismiss: () -> Unit) {
+fun EffectsSheet(bank: Bank, onDone: (Effect) -> Unit, onDismiss: () -> Unit, message: Int? = null) {
     var draft by remember(bank) { mutableStateOf(Effects.of(bank)) }
     var asking by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -96,10 +85,15 @@ fun EffectsSheet(bank: Bank, onDone: (Effect) -> Unit, onDismiss: () -> Unit) {
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(stringResource(R.string.effects), style = MaterialTheme.typography.headlineSmall)
+            if (message == null) {
+                Text(stringResource(R.string.effects), style = MaterialTheme.typography.headlineSmall)
+            } else {
+                Text(stringResource(R.string.effects_for_message, message + 1), style = MaterialTheme.typography.headlineSmall)
+                Text(stringResource(R.string.message_effect_note), style = MaterialTheme.typography.bodyMedium)
+            }
             val animation = draft.mode == BankMode.ANIMATION
-            Text(stringResource(R.string.effects_shows), style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (message == null) Text(stringResource(R.string.effects_shows), style = MaterialTheme.typography.labelLarge)
+            if (message == null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     selected = !animation,
                     onClick = { if (animation) draft = draft.copy(mode = if (bank.mode == BankMode.ANIMATION) BankMode.SCROLL_LEFT else bank.mode) },
@@ -143,7 +137,7 @@ fun EffectsSheet(bank: Bank, onDone: (Effect) -> Unit, onDismiss: () -> Unit) {
             SwitchRow(stringResource(R.string.effects_blink), draft.blink) { draft = draft.copy(blink = it) }
             SwitchRow(stringResource(R.string.effects_border), draft.border) { draft = draft.copy(border = it) }
             Button(
-                onClick = { if (Effects.asksFirst(bank, draft.mode)) asking = true else onDone(draft) },
+                onClick = { if (message == null && Effects.asksFirst(bank, draft.mode)) asking = true else onDone(draft) },
                 modifier = Modifier.fillMaxWidth().height(48.dp),
             ) { Text(stringResource(R.string.done)) }
         }
