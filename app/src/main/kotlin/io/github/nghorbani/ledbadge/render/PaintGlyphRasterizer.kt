@@ -1,9 +1,9 @@
 package io.github.nghorbani.ledbadge.render
 
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import androidx.core.graphics.createBitmap
 import io.github.nghorbani.ledbadge.core.Bitmap1
 import io.github.nghorbani.ledbadge.core.GlyphRasterizer
 import kotlin.math.ceil
@@ -63,7 +63,7 @@ class PaintGlyphRasterizer : GlyphRasterizer {
         val unscaled = paint.fontMetrics
         paint.textSize = paint.textSize * height / (unscaled.descent - unscaled.ascent)
         val width = ceil(paint.measureText(cluster)).toInt().coerceIn(1, MAX_LEDS_WIDE * SCALE)
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(width, height)
         Canvas(bitmap).drawText(cluster, 0f, -paint.fontMetrics.ascent, paint)
         val pixels = IntArray(width * height).also { bitmap.getPixels(it, 0, width, 0, 0, width, height) }
         bitmap.recycle()

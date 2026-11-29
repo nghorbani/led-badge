@@ -4,11 +4,27 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.nghorbani.ledbadge.BadgeStudioApp
+import io.github.nghorbani.ledbadge.core.BadgeAssets
+import io.github.nghorbani.ledbadge.core.Bitmap1
 import io.github.nghorbani.ledbadge.studio.BadgeSender
 import io.github.nghorbani.ledbadge.studio.StudioModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** One badge drawing in the emoji bar: [insert] is what tapping it types into the message. */
+data class EmojiChoice(val name: String, val emoji: String?, val bitmap: Bitmap1) {
+    val insert: String get() = emoji ?: ":$name:"
+
+    companion object {
+        /** Every drawing, labelled with the first phone emoji drawn by it, if any. */
+        fun all(assets: BadgeAssets): List<EmojiChoice> {
+            val emojiFor = assets.emoji.entries.groupBy({ it.value }, { it.key }).mapValues { it.value.first() }
+            return assets.sprites.map { (name, bitmap) -> EmojiChoice(name, emojiFor[name], bitmap) }
+        }
+    }
+}
 
 /** The Studio's [StudioModel] in the screen's lifetime; the app graph outlives it. */
 class StudioViewModel(application: Application) : AndroidViewModel(application) {
@@ -27,12 +43,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         updates = graph.updates,
     )
 
+    /** The badge drawings for the emoji bar, filled once the assets are loaded. */
+    val emojiChoices = MutableStateFlow<List<EmojiChoice>>(emptyList())
+
     init {
         viewModelScope.launch {
             // The font, drawings and presets load off the main thread before the first compile.
-            withContext(Dispatchers.Default) {
+            emojiChoices.value = withContext(Dispatchers.Default) {
                 graph.compiler
                 graph.presets
+                EmojiChoice.all(graph.assets)
             }
             model.open()
             model.checkForUpdate()

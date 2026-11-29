@@ -3,6 +3,7 @@ package io.github.nghorbani.ledbadge
 import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import io.github.nghorbani.ledbadge.core.BadgeAssets
 import io.github.nghorbani.ledbadge.core.BankRenderer
 import io.github.nghorbani.ledbadge.core.Project
@@ -37,7 +38,8 @@ class AppGraph(app: Application) {
     val versionName: String = app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "0.0.0"
 
     /** Loading the font and drawings takes a moment; the Studio warms these off the main thread. */
-    val renderer: BankRenderer by lazy { BankRenderer(TextLayout(BadgeAssets.load(), PaintGlyphRasterizer())) }
+    val assets: BadgeAssets by lazy { BadgeAssets.load() }
+    val renderer: BankRenderer by lazy { BankRenderer(TextLayout(assets, PaintGlyphRasterizer())) }
     val compiler: ProjectCompiler by lazy { ProjectCompiler(renderer) }
     val presets: List<Project> by lazy { listOf(BadgeAssets.preset("A"), BadgeAssets.preset("B")) }
 
@@ -52,11 +54,11 @@ class AppGraph(app: Application) {
 private class PrefsStudioSession(private val prefs: SharedPreferences) : StudioSession {
     override var projectId: String?
         get() = prefs.getString(PROJECT, null)
-        set(value) = prefs.edit().putString(PROJECT, value).apply()
+        set(value) = prefs.edit { putString(PROJECT, value) }
 
     override var bank: Int
         get() = prefs.getInt(BANK, 0)
-        set(value) = prefs.edit().putInt(BANK, value).apply()
+        set(value) = prefs.edit { putInt(BANK, value) }
 
     private companion object {
         const val PROJECT = "studio.project"

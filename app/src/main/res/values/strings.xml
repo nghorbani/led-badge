@@ -1,4 +1,48 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">Badge Studio</string>
+
+    <string name="new_from_preset">New from %1$s</string>
+    <string name="usb_test">USB test</string>
+
+    <string name="bank">Bank %1$d</string>
+    <string name="bank_empty">Bank %1$d is empty</string>
+    <string name="message">Message %1$d</string>
+    <string name="add_message">Add message</string>
+    <string name="remove_message">Remove message %1$d</string>
+    <string name="not_shown">Kept, not shown with this effect</string>
+    <plurals name="animation_bank">
+        <item quantity="one">This bank shows %1$d animation frame. The frame editor comes in a later version.</item>
+        <item quantity="other">This bank shows %1$d animation frames. The frame editor comes in a later version.</item>
+    </plurals>
+    <string name="preview">Badge preview, bank %1$d: %2$s</string>
+    <string name="badge_emoji">Badge emoji %1$s</string>
+
+    <string name="update_ready">Version %1$s is ready</string>
+    <string name="get_it">Get it</string>
+    <string name="save_failed">Couldn\'t save. Your last saved version is kept.</string>
+
+    <string name="plug_in">Plug in the badge</string>
+    <string name="changes_not_sent">Badge connected · Changes not sent</string>
+    <string name="up_to_date">Sent %1$s · no changes since</string>
+    <string name="last_send_failed">Last send failed</string>
+    <plurals name="too_large">
+        <item quantity="one">Over by %1$d column. Shorten a message or remove frames.</item>
+        <item quantity="other">Over by %1$d columns. Shorten a message or remove frames.</item>
+    </plurals>
+    <string name="too_many_frames">Too many frames in bank %1$s.</string>
+    <string name="sending">Sending</string>
+    <string name="send_all">Send all 8 banks to badge</string>
+
+    <string name="sheet_sending">Sending 8 banks</string>
+    <string name="sheet_block">Block %1$d of %2$d</string>
+    <string name="sheet_permission">Android will ask to let Badge Studio use the badge. Tick Always to skip this next time.</string>
+    <string name="sheet_sent">Sent to the badge</string>
+    <string name="sheet_step_unplug">1. Unplug the badge.</string>
+    <!-- "M1-8" is the badge's own label for its loop mode, written as the badge shows it. -->
+    <string name="sheet_step_button" tools:ignore="TypographyDashes">2. Press the small button until M1-8 shows.</string>
+    <string name="sheet_failed">Not sent</string>
+    <string name="retry">Retry</string>
+    <string name="done">Done</string>
+    <string name="close">Close</string>
 </resources>

@@ -1,6 +1,7 @@
 package io.github.nghorbani.ledbadge.data
 
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import io.github.nghorbani.ledbadge.send.LastSent
 import io.github.nghorbani.ledbadge.send.LastSentStore
 import io.github.nghorbani.ledbadge.update.Offer
@@ -61,12 +62,12 @@ object StoredText {
     private fun JsonObject.number(key: String) = (this[key] as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull
 }
 
-/** The update schedule in SharedPreferences; `apply()` writes in the background and never throws. */
+/** The update schedule in SharedPreferences; `edit` applies in the background and never throws. */
 class PrefsUpdateStateStore(private val prefs: SharedPreferences) : UpdateStateStore {
     override fun read(): UpdateSchedule = StoredText.decodeSchedule(prefs.getString(KEY, null))
 
     override fun write(schedule: UpdateSchedule) {
-        prefs.edit().putString(KEY, StoredText.encodeSchedule(schedule)).apply()
+        prefs.edit { putString(KEY, StoredText.encodeSchedule(schedule)) }
     }
 
     private companion object {
@@ -80,7 +81,7 @@ class PrefsLastSentStore(private val prefs: SharedPreferences) : LastSentStore {
 
     override fun write(value: LastSent?) {
         val text = StoredText.encodeLastSent(value)
-        prefs.edit().apply { if (text == null) remove(KEY) else putString(KEY, text) }.apply()
+        prefs.edit { if (text == null) remove(KEY) else putString(KEY, text) }
     }
 
     private companion object {
