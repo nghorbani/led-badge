@@ -1,6 +1,7 @@
 package io.github.nghorbani.ledbadge.studio
 
 import io.github.nghorbani.ledbadge.core.Bitmap1
+import kotlin.math.abs
 
 /**
  * A drawing in the pixel editor with its undo and redo history. Every edit returns a new canvas; a
@@ -27,6 +28,32 @@ class PixelCanvas private constructor(
         if (x !in 0 until current.width || y !in 0 until Bitmap1.HEIGHT || current[x, y] == on) return this
         val next = copy(current).also { it[x, y] = on }
         return PixelCanvas(next, undos, redos)
+    }
+
+    /** Paints every cell on the straight line from [x0], [y0] to [x1], [y1], as a finger moving fast between two touches does. */
+    fun line(x0: Int, y0: Int, x1: Int, y1: Int, on: Boolean): PixelCanvas {
+        // Bresenham: every step moves one cell across, down or both, so the line has no gaps.
+        val dx = abs(x1 - x0)
+        val dy = -abs(y1 - y0)
+        val sx = if (x0 < x1) 1 else -1
+        val sy = if (y0 < y1) 1 else -1
+        var err = dx + dy
+        var x = x0
+        var y = y0
+        var out = this
+        while (true) {
+            out = out.paint(x, y, on)
+            if (x == x1 && y == y1) return out
+            val e2 = 2 * err
+            if (e2 >= dy) {
+                err += dy
+                x += sx
+            }
+            if (e2 <= dx) {
+                err += dx
+                y += sy
+            }
+        }
     }
 
     /** Moves every light [dx] columns right and [dy] rows down; lights that leave the grid are lost. */

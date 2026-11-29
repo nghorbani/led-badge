@@ -3,6 +3,7 @@ package io.github.nghorbani.ledbadge.studio
 import io.github.nghorbani.ledbadge.core.BadgeAssets
 import io.github.nghorbani.ledbadge.core.BankMode
 import io.github.nghorbani.ledbadge.core.BankRenderer
+import io.github.nghorbani.ledbadge.core.Bitmap1
 import io.github.nghorbani.ledbadge.core.Compiled
 import io.github.nghorbani.ledbadge.core.GlyphRasterizer
 import io.github.nghorbani.ledbadge.core.Project
@@ -129,13 +130,15 @@ class StudioModelTest {
         updates: UpdateChecker? = null,
         scope: CoroutineScope = backgroundScope,
         compileDispatcher: CoroutineDispatcher = StandardTestDispatcher(testScheduler),
+        compilers: () -> ProjectCompiler = { compiler },
+        renderers: () -> BankRenderer = { renderer },
     ) = StudioModel(
         scope = scope,
         store = store,
         sink = sink,
         presets = { presets },
-        compiler = { compiler },
-        renderer = { renderer },
+        compiler = compilers,
+        renderer = renderers,
         ledger = ledger,
         sender = sender,
         connected = { badge.connected },
@@ -592,6 +595,27 @@ class StudioModelTest {
         assertEquals(listOf(before.banks[0].messages[1]), banks[1].messages)
         assertEquals(laser, Effects.of(banks[1]))
         assertEquals(before.banks[0].messages.size - 1, banks[0].messages.size)
+    }
+
+    @Test
+    fun aSpriteDrawnLaterLightsUpWhereItsShortcodeWasTyped() = runTest {
+        var drawing = renderer
+        val studio = model(compilers = { ProjectCompiler(drawing) }, renderers = { drawing })
+        studio.open()
+        runCurrent()
+        studio.setMessage(0, "HI :my_dot:")
+        runCurrent()
+        assertEquals(listOf("my_dot"), studio.state.value.hints[0].unknown.map { it.text })
+        drawing = BankRenderer(
+            TextLayout(BadgeAssets.load().withOwnSprites(mapOf("my_dot" to Bitmap1.fromRows(listOf("#")))), GlyphRasterizer.NONE),
+        )
+        studio.redraw()
+        runCurrent()
+        val s = studio.state.value
+        assertTrue(s.hints[0].unknown.isEmpty())
+        val bank = s.project!!.banks[0]
+        assertEquals(drawing.render(bank), s.preview)
+        assertEquals(drawing.render(bank), s.thumbnails[0]) // the bank did not change, its picture did
     }
 
     @Test

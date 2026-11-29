@@ -34,6 +34,16 @@ class PixelCanvasTest {
     }
 
     @Test
+    fun aFastStrokeLightsEveryCellBetweenTwoTouches() {
+        val start = canvas("......", "......", "......")
+        assertEquals(listOf("#####.", "......"), start.begin().line(0, 0, 4, 0, true).top())
+        assertEquals(listOf("#.....", ".##...", "...##."), start.begin().line(0, 0, 4, 2, true).top(3)) // no gaps
+        assertEquals(listOf("#.....", "#.....", "#....."), start.begin().line(0, 2, 0, 0, true).top(3))
+        // A line that runs off the grid lights what is on it.
+        assertEquals(listOf("....##"), start.begin().line(4, 0, 9, 0, true).top(1))
+    }
+
+    @Test
     fun paintingOutsideTheGridOrWithoutAChangeKeepsTheCanvas() {
         val start = canvas("#...").begin()
         assertSame(start, start.paint(-1, 0, true))

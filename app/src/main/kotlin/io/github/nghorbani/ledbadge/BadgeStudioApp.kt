@@ -6,12 +6,15 @@ import android.content.SharedPreferences
 import androidx.core.content.edit
 import io.github.nghorbani.ledbadge.core.BadgeAssets
 import io.github.nghorbani.ledbadge.core.BankRenderer
+import io.github.nghorbani.ledbadge.core.Bitmap1
 import io.github.nghorbani.ledbadge.core.Project
 import io.github.nghorbani.ledbadge.core.ProjectCompiler
+import io.github.nghorbani.ledbadge.core.SpriteNameProblem
 import io.github.nghorbani.ledbadge.core.TextLayout
 import io.github.nghorbani.ledbadge.data.PrefsLastSentStore
 import io.github.nghorbani.ledbadge.data.PrefsUpdateStateStore
 import io.github.nghorbani.ledbadge.data.ProjectStore
+import io.github.nghorbani.ledbadge.data.SpriteLibrary
 import io.github.nghorbani.ledbadge.render.PaintGlyphRasterizer
 import io.github.nghorbani.ledbadge.send.SendLedger
 import io.github.nghorbani.ledbadge.studio.StudioSession
@@ -37,11 +40,35 @@ class AppGraph(app: Application) {
     private val prefs = app.getSharedPreferences("badge-studio", Context.MODE_PRIVATE)
     val versionName: String = app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "0.0.0"
 
-    /** Loading the font and drawings takes a moment; the Studio warms these off the main thread. */
-    val assets: BadgeAssets by lazy { BadgeAssets.load() }
-    val renderer: BankRenderer by lazy { BankRenderer(TextLayout(assets, PaintGlyphRasterizer())) }
-    val compiler: ProjectCompiler by lazy { ProjectCompiler(renderer) }
+    /** The font and the built-in drawings; loading them takes a moment, so the Studio warms them off the main thread. */
+    val builtIn: BadgeAssets by lazy { BadgeAssets.load() }
     val presets: List<Project> by lazy { listOf(BadgeAssets.preset("A"), BadgeAssets.preset("B")) }
+
+    /** Own sprites: one library for the process, like the project store. */
+    val library: SpriteLibrary by lazy { SpriteLibrary(File(app.filesDir, "library.json"), builtIn.sprites.keys) }
+
+    /** The drawings in use, built-in and own, with the renderer and compiler that draw them. */
+    class Drawing(val assets: BadgeAssets) {
+        val renderer = BankRenderer(TextLayout(assets, PaintGlyphRasterizer()))
+        val compiler = ProjectCompiler(renderer)
+    }
+
+    @Volatile private var drawing: Drawing? = null
+
+    /** The current drawings; the built-ins alone until [loadOwnSprites] has run. */
+    private val current: Drawing get() = drawing ?: synchronized(this) { drawing ?: Drawing(builtIn).also { drawing = it } }
+    val assets: BadgeAssets get() = current.assets
+    val renderer: BankRenderer get() = current.renderer
+    val compiler: ProjectCompiler get() = current.compiler
+
+    /** Draws with the built-ins and the own sprites in the library from now on. */
+    suspend fun loadOwnSprites() {
+        drawing = Drawing(builtIn.withOwnSprites(library.load()))
+    }
+
+    /** Adds an own sprite and draws with it: null when added, else why the name cannot be used. */
+    suspend fun addSprite(name: String, image: Bitmap1): SpriteNameProblem? =
+        library.add(name, image).also { if (it == null) loadOwnSprites() }
 
     val store = ProjectStore(File(app.filesDir, "projects"))
     val ledger = SendLedger(PrefsLastSentStore(prefs))

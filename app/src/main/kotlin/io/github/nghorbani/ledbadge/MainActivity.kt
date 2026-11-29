@@ -19,6 +19,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.nghorbani.ledbadge.ui.DiagnosticsScreen
 import io.github.nghorbani.ledbadge.ui.DiagnosticsViewModel
+import io.github.nghorbani.ledbadge.ui.PixelEditorScreen
 import io.github.nghorbani.ledbadge.ui.SendState
 import io.github.nghorbani.ledbadge.ui.StudioScreen
 import io.github.nghorbani.ledbadge.ui.StudioViewModel
@@ -42,7 +43,14 @@ class MainActivity : ComponentActivity() {
         setContent {
             BadgeStudioTheme {
                 var usbTest by rememberSaveable { mutableStateOf(false) }
-                if (usbTest) {
+                var drawing by rememberSaveable { mutableStateOf(false) }
+                if (drawing) {
+                    PixelEditorScreen(
+                        taken = studio.spriteNames,
+                        onSave = studio::addSprite,
+                        onClose = { drawing = false },
+                    )
+                } else if (usbTest) {
                     val test by diagnostics.state.collectAsStateWithLifecycle()
                     // Back waits while the USB test writes the badge, so the Studio cannot start a second transfer.
                     BackHandler {
@@ -54,10 +62,15 @@ class MainActivity : ComponentActivity() {
                     DiagnosticsScreen(diagnostics)
                 } else {
                     val choices by studio.emojiChoices.collectAsStateWithLifecycle()
-                    StudioScreen(studio.model, choices, onUsbTest = {
-                        diagnostics.refresh()
-                        usbTest = true
-                    })
+                    StudioScreen(
+                        studio.model,
+                        choices,
+                        onUsbTest = {
+                            diagnostics.refresh()
+                            usbTest = true
+                        },
+                        onDraw = { drawing = true },
+                    )
                 }
             }
         }

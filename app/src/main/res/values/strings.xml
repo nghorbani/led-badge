@@ -134,4 +134,39 @@
     <string name="almost_full">Almost full. Columns used: %1$d of %2$d</string>
     <string name="brightness">Brightness</string>
     <string name="percent">%1$d%%</string>
+    <string name="draw">Draw</string>
+    <string name="draw_sprite">Draw a sprite</string>
+    <string name="pixel_draw">Draw</string>
+    <string name="pixel_move">Move</string>
+    <string name="redo">Redo</string>
+    <string name="pixel_left">Left</string>
+    <string name="pixel_right">Right</string>
+    <string name="pixel_up">Up</string>
+    <string name="pixel_down">Down</string>
+    <string name="pixel_mirror">Mirror</string>
+    <string name="pixel_invert">Invert</string>
+    <string name="pixel_narrower">Narrower</string>
+    <string name="pixel_wider">Wider</string>
+    <plurals name="pixel_columns">
+        <item quantity="one">%1$d column</item>
+        <item quantity="other">%1$d columns</item>
+    </plurals>
+    <plurals name="pixel_grid">
+        <item quantity="one">Drawing grid, %1$d column of 11 rows</item>
+        <item quantity="other">Drawing grid, %1$d columns of 11 rows</item>
+    </plurals>
+    <string name="sprite_name">Name</string>
+    <string name="sprite_name_hint">The name is the shortcode you type in a message.</string>
+    <string name="sprite_name_use">Type it in a message as :%1$s:</string>
+    <string name="sprite_name_empty">Give it a name.</string>
+    <string name="sprite_name_characters">Use small letters, digits and _ only.</string>
+    <string name="sprite_name_too_long">At most 32 characters.</string>
+    <string name="sprite_name_taken">There is a sprite called :%1$s: already.</string>
+    <string name="sprite_save_failed">Couldn\'t save the sprite. Try again.</string>
+    <string name="save">Save</string>
+    <string name="pixel_clear_question">Clear the drawing?</string>
+    <string name="keep">Keep</string>
+    <string name="pixel_leave_question">Leave without saving? The drawing is lost.</string>
+    <string name="leave">Leave</string>
+    <string name="keep_drawing">Keep drawing</string>
 </resources>

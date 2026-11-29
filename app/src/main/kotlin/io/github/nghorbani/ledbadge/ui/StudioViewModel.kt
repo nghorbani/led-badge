@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import io.github.nghorbani.ledbadge.BadgeStudioApp
 import io.github.nghorbani.ledbadge.core.BadgeAssets
 import io.github.nghorbani.ledbadge.core.Bitmap1
+import io.github.nghorbani.ledbadge.core.SpriteNameProblem
 import io.github.nghorbani.ledbadge.studio.BadgeSender
 import io.github.nghorbani.ledbadge.studio.StudioModel
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +51,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             // The font, drawings and presets load off the main thread before the first compile.
             emojiChoices.value = withContext(Dispatchers.Default) {
+                graph.loadOwnSprites()
                 graph.compiler
                 graph.presets
                 EmojiChoice.all(graph.assets)
@@ -57,6 +59,22 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             model.open()
             model.checkForUpdate()
         }
+    }
+
+    /** Every sprite name in use, built-in and own; a new sprite needs another. */
+    val spriteNames: Set<String> get() = graph.assets.sprites.keys
+
+    /**
+     * Adds a sprite drawn in the pixel editor: null when added, else why the name cannot be used. The
+     * emoji bar shows it and the open project is drawn again, so a shortcode already typed lights up.
+     */
+    suspend fun addSprite(name: String, image: Bitmap1): SpriteNameProblem? {
+        val problem = graph.addSprite(name, image)
+        if (problem == null) {
+            emojiChoices.value = withContext(Dispatchers.Default) { EmojiChoice.all(graph.assets) }
+            model.redraw()
+        }
+        return problem
     }
 
     /** The app came to the front: the badge may have been plugged in, and a check may be due. */

@@ -278,6 +278,17 @@ class StudioModel(
     /** Saves every pending edit now: the screen calls this when the app goes to the background. */
     suspend fun flush() = autosaver.flush()
 
+    /**
+     * The drawings changed (an own sprite was added): draws the open project again with them. No
+     * thumbnail is kept, since a bank that did not change may hold the new sprite's shortcode, and
+     * a Send waits for this compile as it does after an edit.
+     */
+    fun redraw() {
+        val project = _state.value.project ?: return
+        compiledFor = null
+        compile(project)
+    }
+
     fun refreshConnection() {
         isConnected = connected()
         refreshBar()

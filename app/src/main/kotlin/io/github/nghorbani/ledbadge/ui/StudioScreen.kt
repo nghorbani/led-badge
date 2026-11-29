@@ -127,7 +127,7 @@ import kotlinx.coroutines.launch
 /**
  * The start screen: the badge memory as eight bank rows, the open bank unfolded with its preview
  * and messages, the badge-emoji bar and the send bar. [reducedMotion] reads the phone's "Remove
- * animations"; tests pass their own.
+ * animations"; tests pass their own. [onDraw] opens the pixel editor for a new sprite.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -136,6 +136,7 @@ fun StudioScreen(
     choices: List<EmojiChoice>,
     onUsbTest: () -> Unit,
     reducedMotion: () -> Boolean = systemReducedMotion(),
+    onDraw: () -> Unit = {},
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     // The open bank's preview runs unless "Remove animations" is on; a pause holds across banks.
@@ -223,7 +224,7 @@ fun StudioScreen(
             Column(Modifier.navigationBarsPadding().imePadding()) {
                 // A lambda, not ::insert: references to a local function compare equal, so the bar would be
                 // skipped and keep the first insert with the bank from before a removal.
-                if (bank != null && bank.mode != BankMode.ANIMATION) EmojiBar(choices, onPick = { insert(it) })
+                if (bank != null && bank.mode != BankMode.ANIMATION) EmojiBar(choices, onPick = { insert(it) }, onDraw = onDraw)
                 if (state.tip && !imeVisible()) TipRow(onClose = model::dismissTip)
                 SendBarView(state.bar, onSend = model::send)
             }
@@ -637,7 +638,7 @@ private fun MessageField(
 }
 
 @Composable
-private fun EmojiBar(choices: List<EmojiChoice>, onPick: (String) -> Unit) {
+private fun EmojiBar(choices: List<EmojiChoice>, onPick: (String) -> Unit, onDraw: () -> Unit) {
     LazyRow(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -652,6 +653,10 @@ private fun EmojiBar(choices: List<EmojiChoice>, onPick: (String) -> Unit) {
                 PixelArt(choice.bitmap, Modifier.size(width = 48.dp, height = 24.dp))
                 Text(choice.emoji ?: ":${choice.name}:", style = MaterialTheme.typography.labelSmall, maxLines = 1)
             }
+        }
+        // Last in the bar: a sprite of your own, drawn in the pixel editor, joins the bar when saved.
+        item(key = "draw") {
+            TextButton(onClick = onDraw, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.draw)) }
         }
     }
 }
