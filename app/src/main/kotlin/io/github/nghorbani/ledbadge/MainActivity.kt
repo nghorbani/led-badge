@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.nghorbani.ledbadge.ui.DiagnosticsScreen
 import io.github.nghorbani.ledbadge.ui.DiagnosticsViewModel
 import io.github.nghorbani.ledbadge.ui.StudioScreen
@@ -39,7 +40,8 @@ class MainActivity : ComponentActivity() {
                     BackHandler { usbTest = false }
                     DiagnosticsScreen(diagnostics)
                 } else {
-                    StudioScreen(studio, onUsbTest = {
+                    val choices by studio.emojiChoices.collectAsStateWithLifecycle()
+                    StudioScreen(studio.model, choices, onUsbTest = {
                         diagnostics.refresh()
                         usbTest = true
                     })

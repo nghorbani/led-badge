@@ -70,6 +70,7 @@ import io.github.nghorbani.ledbadge.send.ContentState
 import io.github.nghorbani.ledbadge.send.SendBar
 import io.github.nghorbani.ledbadge.studio.Effects
 import io.github.nghorbani.ledbadge.studio.SendSheet
+import io.github.nghorbani.ledbadge.studio.StudioModel
 import io.github.nghorbani.ledbadge.studio.StudioState
 import java.util.Date
 import kotlinx.coroutines.launch
@@ -77,9 +78,8 @@ import kotlinx.coroutines.launch
 /** The start screen: the open bank's preview, its messages, the badge-emoji bar and the send bar. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StudioScreen(vm: StudioViewModel, onUsbTest: () -> Unit) {
-    val state by vm.model.state.collectAsStateWithLifecycle()
-    val choices by vm.emojiChoices.collectAsStateWithLifecycle()
+fun StudioScreen(model: StudioModel, choices: List<EmojiChoice>, onUsbTest: () -> Unit) {
+    val state by model.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     // The text fields keep their own cursor; the model holds the text. Reset when the bank changes.
     val fields = remember(state.projectId, state.bank) { mutableStateMapOf<Int, TextFieldValue>() }
@@ -88,7 +88,7 @@ fun StudioScreen(vm: StudioViewModel, onUsbTest: () -> Unit) {
 
     fun type(index: Int, value: TextFieldValue) {
         fields[index] = value
-        vm.model.setMessage(index, value.text)
+        model.setMessage(index, value.text)
     }
 
     fun insert(text: String) {
@@ -105,15 +105,15 @@ fun StudioScreen(vm: StudioViewModel, onUsbTest: () -> Unit) {
         topBar = {
             StudioTopBar(
                 state = state,
-                onSwitch = { id -> scope.launch { vm.model.switchTo(id) } },
-                onNew = { index -> scope.launch { vm.model.newFromPreset(index) } },
+                onSwitch = { id -> scope.launch { model.switchTo(id) } },
+                onNew = { index -> scope.launch { model.newFromPreset(index) } },
                 onUsbTest = onUsbTest,
             )
         },
         bottomBar = {
             Column(Modifier.navigationBarsPadding().imePadding()) {
                 if (bank != null && bank.mode != BankMode.ANIMATION) EmojiBar(choices, onPick = ::insert)
-                SendBarView(state.bar, onSend = vm.model::send)
+                SendBarView(state.bar, onSend = model::send)
             }
         },
     ) { padding ->
@@ -124,7 +124,7 @@ fun StudioScreen(vm: StudioViewModel, onUsbTest: () -> Unit) {
         ) {
             state.offer?.let { offer -> item { UpdateRow(offer.version, offer.url) } }
             if (state.saveFailed) item { Text(stringResource(R.string.save_failed), color = MaterialTheme.colorScheme.error) }
-            item { BankChips(state, onSelect = vm.model::selectBank) }
+            item { BankChips(state, onSelect = model::selectBank) }
             item {
                 LedPreview(
                     strip = state.preview,
@@ -148,12 +148,12 @@ fun StudioScreen(vm: StudioViewModel, onUsbTest: () -> Unit) {
                             hidden = index in hidden,
                             onChange = { type(index, it) },
                             onFocus = { focused = index },
-                            onRemove = { vm.model.removeMessage(index) },
+                            onRemove = { model.removeMessage(index) },
                         )
                     }
                     // A one-message effect shows only message 1, so it offers no second field (E7).
                     if (!BankMode.isSingleMessage(bank.mode) || bank.messages.isEmpty()) {
-                        item { TextButton(onClick = vm.model::addMessage) { Text(stringResource(R.string.add_message)) } }
+                        item { TextButton(onClick = model::addMessage) { Text(stringResource(R.string.add_message)) } }
                     }
                 }
             }
@@ -164,10 +164,10 @@ fun StudioScreen(vm: StudioViewModel, onUsbTest: () -> Unit) {
         SendSheetView(
             sheet,
             onRetry = {
-                vm.model.refreshConnection()
-                vm.model.send()
+                model.refreshConnection()
+                model.send()
             },
-            onClose = vm.model::closeSheet,
+            onClose = model::closeSheet,
         )
     }
 }
