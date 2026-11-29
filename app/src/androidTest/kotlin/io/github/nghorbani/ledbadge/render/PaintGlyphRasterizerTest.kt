@@ -27,6 +27,16 @@ class PaintGlyphRasterizerTest {
     }
 
     @Test
+    fun aClusterWiderThanTheLimitIsShrunkNotCut() {
+        // Full blocks stay solid when drawn small; one block fills all 9 letter rows.
+        val one = rasterizer.rasterize("█", emoji = false)!!.rows().count { '#' in it }
+        val wide = rasterizer.rasterize("█".repeat(12), emoji = false)!!
+        assertTrue(wide.width <= 32)
+        // Cut at 32 columns, the blocks would keep their full height; shrunk to fit, they are shorter.
+        assertTrue(wide.rows().count { '#' in it } < one)
+    }
+
+    @Test
     fun aCharacterWithNothingToDrawIsNull() {
         assertNull(rasterizer.rasterize(" ", emoji = false))
     }

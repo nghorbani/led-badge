@@ -21,9 +21,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.nghorbani.ledbadge.core.BadgeLimits
 import io.github.nghorbani.ledbadge.core.Bitmap1
+import io.github.nghorbani.ledbadge.core.DeviceFacts
 
 /** The badge's visible window: 44 columns of 11 lights. */
-const val VISIBLE_COLUMNS = 44
+private const val VISIBLE_COLUMNS = DeviceFacts.VISIBLE_COLUMNS
 
 /** How a preview moves: a strip scrolling through, frames in turn, or one still frame. */
 sealed interface PreviewMotion {
@@ -88,5 +89,6 @@ fun LedPreview(strip: Bitmap1?, motion: PreviewMotion, description: String, modi
 }
 
 private val PANEL = Color(0xFF111111)
-private val LED_ON = Color(255, 45, 25)
+/** A lit LED, as `preview.py` draws it; the emoji bar's drawings use it too. */
+internal val LED_ON = Color(255, 45, 25)
 private val LED_OFF = Color(255 / 7, 45 / 7, 25 / 7)

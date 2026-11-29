@@ -113,6 +113,19 @@ class SendLedgerTest {
     }
 
     @Test
+    fun aSendFromTheUsbTestLeavesNothingUpToDate() {
+        val store = MemoryStore()
+        val ledger = SendLedger(store, clock = { 1000 })
+        val pending = ledger.begin(compile(edited(partyA)) as Compiled.Ready)
+        ledger.failed(ledger.begin(compile(partyA) as Compiled.Ready))
+        ledger.forget()
+        assertNull(store.value)
+        assertEquals(ContentState.ChangesNotSent, ledger.bar(true, compile(partyA)).content)
+        ledger.succeeded(pending) // a result of a send started before is ignored
+        assertNull(store.value)
+    }
+
+    @Test
     fun noBadgeMeansNoSendButTheContentStateStays() {
         val ledger = SendLedger(MemoryStore(), clock = { 1000 })
         ledger.succeeded(ledger.begin(compile(partyA) as Compiled.Ready))

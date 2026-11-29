@@ -65,6 +65,16 @@ class SendLedger(private val store: LastSentStore, private val clock: () -> Long
         lastFailed = true
     }
 
+    /**
+     * Another part of the app (the USB test) wrote the badge: nothing is up to date any more, no
+     * send of ours is waiting for its result, and no earlier failure is the latest news.
+     */
+    fun forget() {
+        store.write(null)
+        current = null
+        lastFailed = false
+    }
+
     /** True for the first result of the latest send. */
     private fun settle(ticket: Ticket): Boolean {
         if (ticket !== current) return false

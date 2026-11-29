@@ -9,12 +9,14 @@ import io.github.nghorbani.ledbadge.core.Project
 import io.github.nghorbani.ledbadge.core.ProjectCompiler
 import io.github.nghorbani.ledbadge.data.Autosaver
 import io.github.nghorbani.ledbadge.data.ProjectInfo
+import io.github.nghorbani.ledbadge.data.ProjectSink
 import io.github.nghorbani.ledbadge.data.ProjectStore
 import io.github.nghorbani.ledbadge.send.SendBar
 import io.github.nghorbani.ledbadge.send.SendLedger
 import io.github.nghorbani.ledbadge.update.Offer
 import io.github.nghorbani.ledbadge.update.UpdateChecker
 import io.github.nghorbani.ledbadge.usb.SendResult
+import java.io.IOException
 import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -71,10 +73,13 @@ data class StudioState(
 class StudioModel(
     private val scope: CoroutineScope,
     private val store: ProjectStore,
+    /** Where the autosaver writes: [store] in the app, a stand-in in tests. */
+    sink: ProjectSink = store,
     /** Party A and Party B; read only when they are copied in or a project is made from one. */
     private val presets: () -> List<Project>,
-    private val compiler: ProjectCompiler,
-    private val renderer: BankRenderer,
+    /** Read off the main thread only, so loading the font and drawings never blocks the screen. */
+    private val compiler: () -> ProjectCompiler,
+    private val renderer: () -> BankRenderer,
     private val ledger: SendLedger,
     private val sender: BadgeSender,
     private val connected: () -> Boolean,
@@ -87,31 +92,61 @@ class StudioModel(
     private val _state = MutableStateFlow(StudioState())
     val state: StateFlow<StudioState> = _state.asStateFlow()
 
-    private val autosaver = Autosaver(scope, store, autosaveDelayMs, onError = { _state.update { it.copy(saveFailed = true) } })
+    private val autosaver = Autosaver(
+        scope,
+        sink,
+        autosaveDelayMs,
+        onError = { _state.update { it.copy(saveFailed = true) } },
+        onSaved = { _state.update { it.copy(saveFailed = false) } },
+    )
     private var compileJob: Job? = null
     private var isConnected = false
 
+    /** The project the current [StudioState.compiled] was made from; a send uses only that. */
+    private var compiledFor: Project? = null
+
     /** Copies the presets in on the first start and opens the saved project and bank. */
     suspend fun open() {
-        store.ensurePresets(presets())
-        val projects = store.list()
+        val projects = try {
+            store.ensurePresets(presets())
+            store.list()
+        } catch (e: IOException) {
+            _state.update { it.copy(saveFailed = true) }
+            return
+        }
         val (id, bank) = Restore.pick(projects, session.projectId, session.bank) ?: return
         isConnected = connected()
         show(projects, id, store.load(id), bank)
     }
 
-    /** Saves the pending edit of the open project first, then opens [id]. */
+    /**
+     * Opens [id] once the open project's pending edits are saved. Nothing happens while a send runs,
+     * for the open project itself, or when a save fails: the open project stays, with the warning.
+     */
     suspend fun switchTo(id: String) {
-        autosaver.flush()
+        if (id == _state.value.projectId || !mayLeave()) return
         val project = store.load(id) ?: return
         show(store.list(), id, project, bank = 0)
     }
 
-    /** A new project from preset [index] (0 is Party A), opened on bank 1. */
+    /** A new project from preset [index] (0 is Party A), opened on bank 1; a failed write shows the warning. */
     suspend fun newFromPreset(index: Int) {
-        autosaver.flush()
-        val id = store.create(presets()[index])
+        if (!mayLeave()) return
+        val id = try {
+            store.create(presets()[index])
+        } catch (e: IOException) {
+            _state.update { it.copy(saveFailed = true) }
+            return
+        }
         show(store.list(), id, store.load(id), bank = 0)
+    }
+
+    /** True when no send runs and every pending edit is saved; a failing save sets the warning again. */
+    private suspend fun mayLeave(): Boolean {
+        if (_state.value.sheet is SendSheet.Sending) return false
+        _state.update { it.copy(saveFailed = false) }
+        autosaver.flush()
+        return !_state.value.saveFailed
     }
 
     fun selectBank(bank: Int) {
@@ -141,7 +176,8 @@ class StudioModel(
     fun send() {
         val current = _state.value
         val ready = current.compiled as? Compiled.Ready ?: return
-        if (current.bar?.canSend != true) return
+        // Only a compile of exactly what is on screen goes out; a newer edit's compile may still run.
+        if (current.sheet is SendSheet.Sending || current.bar?.canSend != true || compiledFor !== current.project) return
         val ticket = ledger.begin(ready)
         _state.update { it.copy(sheet = SendSheet.Sending(0, 0)) }
         refreshBar()
@@ -181,7 +217,9 @@ class StudioModel(
     private fun show(projects: List<ProjectInfo>, id: String, project: Project?, bank: Int) {
         session.projectId = id
         session.bank = bank
-        _state.update { it.copy(projects = projects, projectId = id, project = project, bank = bank, compiled = null, bar = null) }
+        compiledFor = null
+        // A finished send sheet belongs to the project it sent; it goes with it.
+        _state.update { it.copy(projects = projects, projectId = id, project = project, bank = bank, compiled = null, bar = null, sheet = null) }
         project?.let(::compile)
     }
 
@@ -202,8 +240,9 @@ class StudioModel(
         val bank = _state.value.bank
         compileJob = scope.launch {
             val (compiled, preview) = withContext(compileDispatcher) {
-                compiler.compile(project, clock()) to renderer.render(project.banks[bank])
+                compiler().compile(project, clock()) to renderer().render(project.banks[bank])
             }
+            compiledFor = project
             _state.update { it.copy(compiled = compiled, preview = preview) }
             refreshBar()
         }

@@ -30,7 +30,10 @@
         <item quantity="one">Over by %1$d column. Shorten a message or remove frames.</item>
         <item quantity="other">Over by %1$d columns. Shorten a message or remove frames.</item>
     </plurals>
-    <string name="too_many_frames">Too many frames in bank %1$s.</string>
+    <plurals name="too_many_frames">
+        <item quantity="one">Too many frames in bank %1$s.</item>
+        <item quantity="other">Too many frames in banks %1$s.</item>
+    </plurals>
     <string name="sending">Sending</string>
     <string name="send_all">Send all 8 banks to badge</string>
 

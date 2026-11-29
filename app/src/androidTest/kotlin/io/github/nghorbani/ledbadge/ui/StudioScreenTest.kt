@@ -1,20 +1,25 @@
 package io.github.nghorbani.ledbadge.ui
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.nghorbani.ledbadge.core.BadgeAssets
 import io.github.nghorbani.ledbadge.core.BankRenderer
+import io.github.nghorbani.ledbadge.core.Bitmap1
 import io.github.nghorbani.ledbadge.core.Compiled
 import io.github.nghorbani.ledbadge.core.ProjectCompiler
 import io.github.nghorbani.ledbadge.core.TextLayout
@@ -37,6 +42,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -73,14 +79,14 @@ class StudioScreenTest {
         rule.waitForIdle()
     }
 
-    private fun start(badge: FakeBadge): StudioModel {
+    private fun start(badge: FakeBadge, choices: List<EmojiChoice> = emptyList()): StudioModel {
         val renderer = BankRenderer(TextLayout(BadgeAssets.load(), PaintGlyphRasterizer()))
         val model = StudioModel(
             scope = scope,
             store = ProjectStore(dir),
             presets = { listOf(BadgeAssets.preset("A"), BadgeAssets.preset("B")) },
-            compiler = ProjectCompiler(renderer),
-            renderer = renderer,
+            compiler = { ProjectCompiler(renderer) },
+            renderer = { renderer },
             ledger = SendLedger(object : LastSentStore {
                 var value: LastSent? = null
                 override fun read() = value
@@ -98,7 +104,7 @@ class StudioScreenTest {
         runBlocking { model.open() }
         // The preview animates without end; a paused clock lets the screen count as idle.
         rule.mainClock.autoAdvance = false
-        rule.setContent { MaterialTheme { StudioScreen(model, emptyList(), onUsbTest = {}) } }
+        rule.setContent { MaterialTheme { StudioScreen(model, choices, onUsbTest = {}) } }
         waitFor { model.state.value.bar != null }
         return model
     }
@@ -117,13 +123,35 @@ class StudioScreenTest {
         val model = start(badge)
         rule.onNodeWithText(sendLabel).assertIsEnabled().performClick()
         waitFor { model.state.value.sheet is SendSheet.Sending }
-        // The sheet lives in its own window, which slides in on its own clock: check its content.
+        rule.mainClock.advanceTimeBy(1_000) // the sheet slides in
         rule.onNodeWithText(sendLabel).assertIsNotEnabled()
-        rule.onNodeWithText("Block 1 of 110").assertExists()
+        rule.onNodeWithText("Block 1 of 110").assertIsDisplayed()
         badge.gate.complete(Unit)
         waitFor { model.state.value.sheet is SendSheet.Failed }
-        rule.onNodeWithText(SendError.NotFound.text).assertExists()
-        rule.onNodeWithText("Retry").assertExists()
+        rule.onNodeWithText(SendError.NotFound.text).assertIsDisplayed()
+        rule.onNodeWithText("Retry").assertIsDisplayed()
+    }
+
+    @Test
+    fun afterAMessageIsRemovedTheEmojiBarDoesNotTypeIntoTheFieldThatMovedUp() {
+        val mug = EmojiChoice("mug", "🍺", Bitmap1(3))
+        val model = start(FakeBadge(SendResult.Sent(110, viaSetReport = false)), choices = listOf(mug))
+        val before = model.state.value.project!!.banks[0].messages
+        rule.onNode(hasSetTextAction() and hasText("Message 3")).performClick()
+        // The keyboard opens and the list scrolls to keep the field in view; a tap before that settles
+        // lands on whatever moved under it.
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNode(hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+            .performScrollToNode(hasContentDescription("Remove message 1"))
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNode(hasContentDescription("Remove message 1")).performClick()
+        waitFor { model.state.value.project!!.banks[0].messages == before.drop(1) }
+        rule.mainClock.advanceTimeBy(1_000) // let the bars settle above the keyboard
+        rule.onNode(hasContentDescription("Badge emoji mug")).performClick()
+        waitFor { model.state.value.project!!.banks[0].messages != before.drop(1) }
+        val after = model.state.value.project!!.banks[0].messages
+        assertEquals(before[1] + mug.emoji, after[0]) // message 1 now, the bar's target with no field focused
+        assertEquals(before.drop(2), after.drop(1)) // the message that took the focused field's place is untouched
     }
 
     @Test

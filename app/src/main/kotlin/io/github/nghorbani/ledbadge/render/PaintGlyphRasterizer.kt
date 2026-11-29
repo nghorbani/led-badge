@@ -62,6 +62,9 @@ class PaintGlyphRasterizer : GlyphRasterizer {
         // Size the font so its full height (ascent to descent) fills the rows.
         val unscaled = paint.fontMetrics
         paint.textSize = paint.textSize * height / (unscaled.descent - unscaled.ascent)
+        // A cluster wider than the limit is drawn smaller until it fits, never cut off.
+        val measured = paint.measureText(cluster)
+        if (measured > MAX_LEDS_WIDE * SCALE) paint.textSize = paint.textSize * MAX_LEDS_WIDE * SCALE / measured
         val width = ceil(paint.measureText(cluster)).toInt().coerceIn(1, MAX_LEDS_WIDE * SCALE)
         val bitmap = createBitmap(width, height)
         Canvas(bitmap).drawText(cluster, 0f, -paint.fontMetrics.ascent, paint)

@@ -4,19 +4,31 @@ import io.github.nghorbani.ledbadge.core.BadgeAssets
 import io.github.nghorbani.ledbadge.core.BankRenderer
 import io.github.nghorbani.ledbadge.core.Compiled
 import io.github.nghorbani.ledbadge.core.GlyphRasterizer
+import io.github.nghorbani.ledbadge.core.Project
 import io.github.nghorbani.ledbadge.core.ProjectCompiler
 import io.github.nghorbani.ledbadge.core.TextLayout
+import io.github.nghorbani.ledbadge.data.ProjectSink
 import io.github.nghorbani.ledbadge.data.ProjectStore
 import io.github.nghorbani.ledbadge.send.ContentState
 import io.github.nghorbani.ledbadge.send.LastSent
 import io.github.nghorbani.ledbadge.send.LastSentStore
 import io.github.nghorbani.ledbadge.send.SendLedger
+import io.github.nghorbani.ledbadge.update.HttpReply
+import io.github.nghorbani.ledbadge.update.Offer
+import io.github.nghorbani.ledbadge.update.Releases
+import io.github.nghorbani.ledbadge.update.UpdateChecker
+import io.github.nghorbani.ledbadge.update.UpdateSchedule
+import io.github.nghorbani.ledbadge.update.UpdateStateStore
 import io.github.nghorbani.ledbadge.usb.SendError
 import io.github.nghorbani.ledbadge.usb.SendResult
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.time.LocalDateTime
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -24,6 +36,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -62,21 +75,39 @@ class StudioModelTest {
         }
     }
 
+    /** Saves through [store] after failing [failures] times. */
+    private class FlakySink(val store: ProjectStore, var failures: Int) : ProjectSink {
+        override suspend fun save(id: String, project: Project, revision: Long): Boolean {
+            if (failures > 0) {
+                failures--
+                throw IOException("disk full")
+            }
+            return store.save(id, project, revision)
+        }
+    }
+
     private fun TestScope.model(
         session: StudioSession = MemorySession(),
         badge: FakeBadge = FakeBadge(),
         lastSent: MemoryLastSent = MemoryLastSent(),
         store: ProjectStore = ProjectStore(dir),
+        sink: ProjectSink = store,
+        sender: BadgeSender = badge,
+        ledger: SendLedger = SendLedger(lastSent, clock = { 1000 }),
+        updates: UpdateChecker? = null,
+        scope: CoroutineScope = backgroundScope,
     ) = StudioModel(
-        scope = backgroundScope,
+        scope = scope,
         store = store,
+        sink = sink,
         presets = { presets },
-        compiler = compiler,
-        renderer = renderer,
-        ledger = SendLedger(lastSent, clock = { 1000 }),
-        sender = badge,
+        compiler = { compiler },
+        renderer = { renderer },
+        ledger = ledger,
+        sender = sender,
         connected = { badge.connected },
         session = session,
+        updates = updates,
         clock = { LocalDateTime.of(2026, 11, 29, 10, 0) },
         compileDispatcher = StandardTestDispatcher(testScheduler),
     )
@@ -195,5 +226,162 @@ class StudioModelTest {
         studio.send()
         runCurrent()
         assertTrue(badge.sent.isEmpty())
+    }
+
+    @Test
+    fun aSendRightAfterAnEditWaitsForThatEditsCompile() = runTest {
+        val badge = FakeBadge()
+        val studio = model(badge = badge)
+        studio.open()
+        runCurrent()
+        studio.setMessage(0, "JUST TYPED")
+        studio.send() // the compile of "JUST TYPED" has not run yet
+        runCurrent()
+        assertTrue(badge.sent.isEmpty())
+        studio.send()
+        runCurrent()
+        assertEquals(1, badge.sent.size)
+        assertTrue(badge.sent[0].contentEquals((studio.state.value.compiled as Compiled.Ready).buffer))
+    }
+
+    @Test
+    fun aFinishedSheetGoesAwayWhenAnotherProjectOpensAndNoSwitchWhileSending() = runTest {
+        val badge = FakeBadge().apply { result = SendResult.Error(SendError.NotFound) }
+        val studio = model(badge = badge)
+        studio.open()
+        runCurrent()
+        val first = studio.state.value.projectId!!
+        val other = studio.state.value.projects[1].id
+        studio.send()
+        runCurrent()
+        studio.switchTo(other) // refused while the send runs
+        assertEquals(first, studio.state.value.projectId)
+        badge.gate.complete(Unit)
+        runCurrent()
+        assertTrue(studio.state.value.sheet is SendSheet.Failed)
+        studio.switchTo(other)
+        assertEquals(other, studio.state.value.projectId)
+        assertNull(studio.state.value.sheet)
+    }
+
+    @Test
+    fun addingAndRemovingMessagesEditsTheOpenBank() = runTest {
+        val studio = model()
+        studio.open()
+        val before = studio.state.value.project!!.banks[0].messages
+        studio.addMessage()
+        assertEquals(before + "", studio.state.value.project!!.banks[0].messages)
+        studio.removeMessage(0)
+        assertEquals(before.drop(1) + "", studio.state.value.project!!.banks[0].messages)
+        studio.flush()
+        assertEquals(before.drop(1) + "", ProjectStore(dir).load(studio.state.value.projectId!!)!!.banks[0].messages)
+    }
+
+    @Test
+    fun aNewProjectFromAPresetOpensAfterTheEditIsSaved() = runTest {
+        val studio = model()
+        studio.open()
+        val first = studio.state.value.projectId!!
+        studio.selectBank(2)
+        studio.setMessage(0, "KEEP ME")
+        studio.newFromPreset(1)
+        val s = studio.state.value
+        assertEquals(3, s.projects.size)
+        assertTrue(s.projectId != first)
+        assertEquals(0, s.bank)
+        assertEquals("Party B", s.project!!.name)
+        assertEquals("KEEP ME", ProjectStore(dir).load(first)!!.banks[2].messages[0])
+    }
+
+    @Test
+    fun aProjectThatCannotBeCreatedLeavesTheOpenOneAndShowsTheWarning() = runTest {
+        val studio = model()
+        studio.open()
+        val first = studio.state.value.projectId!!
+        dir.deleteRecursively()
+        dir.writeText("not a folder") // nothing can be written in it now
+        studio.newFromPreset(0)
+        assertEquals(first, studio.state.value.projectId)
+        assertTrue(studio.state.value.saveFailed)
+    }
+
+    @Test
+    fun theSaveWarningGoesAwayOnceASaveWorksAgain() = runTest {
+        val store = ProjectStore(dir)
+        val studio = model(store = store, sink = FlakySink(store, failures = 1))
+        studio.open()
+        studio.setMessage(0, "FIRST TRY")
+        studio.flush()
+        assertTrue(studio.state.value.saveFailed)
+        studio.flush()
+        assertFalse(studio.state.value.saveFailed)
+        assertEquals("FIRST TRY", store.load(studio.state.value.projectId!!)!!.banks[0].messages[0])
+    }
+
+    @Test
+    fun aProjectWhoseEditCannotBeSavedStaysOpen() = runTest {
+        val store = ProjectStore(dir)
+        val studio = model(store = store, sink = FlakySink(store, failures = Int.MAX_VALUE))
+        studio.open()
+        val first = studio.state.value.projectId!!
+        studio.setMessage(0, "UNSAVED")
+        studio.switchTo(studio.state.value.projects[1].id)
+        assertEquals(first, studio.state.value.projectId)
+        studio.switchTo(first) // the open project: nothing reloads over the pending edit
+        assertEquals("UNSAVED", studio.state.value.project!!.banks[0].messages[0])
+        assertTrue(studio.state.value.saveFailed)
+    }
+
+    @Test
+    fun anUpdateCheckPutsTheOfferInTheState() = runTest {
+        val body = """{"tag_name":"v9.9.9","assets":[{"name":"BadgeStudio-9.9.9.apk"}]}"""
+        val checker = UpdateChecker(
+            source = { HttpReply(200, emptyMap(), body) },
+            state = object : UpdateStateStore {
+                var schedule = UpdateSchedule(null)
+                override fun read() = schedule
+                override fun write(schedule: UpdateSchedule) {
+                    this.schedule = schedule
+                }
+            },
+            installed = "0.2.0",
+            scope = backgroundScope,
+        )
+        val studio = model(updates = checker)
+        studio.open()
+        studio.checkForUpdate()
+        runCurrent()
+        assertEquals(Offer("9.9.9", Releases.PAGE + "v9.9.9"), studio.state.value.offer)
+    }
+
+    @Test
+    fun aSendThatThrowsShowsAFailureAndClearsTheRecord() = runTest {
+        val lastSent = MemoryLastSent(LastSent("old", 1))
+        val throwing = BadgeSender { _, _ -> throw IllegalStateException("broken") }
+        val studio = model(sender = throwing, lastSent = lastSent)
+        studio.open()
+        runCurrent()
+        studio.send()
+        runCurrent()
+        assertTrue(studio.state.value.sheet is SendSheet.Failed)
+        assertEquals(ContentState.LastSendFailed, studio.state.value.bar?.content)
+        assertNull(lastSent.value)
+    }
+
+    @Test
+    fun aSendCutShortByTheScreenClosingCountsAsFailed() = runTest {
+        val lastSent = MemoryLastSent()
+        val ledger = SendLedger(lastSent, clock = { 1000 })
+        val screen = CoroutineScope(backgroundScope.coroutineContext + Job())
+        val studio = model(lastSent = lastSent, ledger = ledger, scope = screen)
+        studio.open()
+        runCurrent()
+        studio.send()
+        runCurrent()
+        val compiled = studio.state.value.compiled!!
+        screen.cancel() // the screen went away mid-transfer
+        runCurrent()
+        assertNull(lastSent.value)
+        assertEquals(ContentState.LastSendFailed, ledger.bar(connected = true, compiled = compiled).content)
     }
 }

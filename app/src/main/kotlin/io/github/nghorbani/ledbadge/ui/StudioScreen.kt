@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,6 +29,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -42,13 +44,17 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -84,6 +90,7 @@ fun StudioScreen(model: StudioModel, choices: List<EmojiChoice>, onUsbTest: () -
     // The text fields keep their own cursor; the model holds the text. Reset when the bank changes.
     val fields = remember(state.projectId, state.bank) { mutableStateMapOf<Int, TextFieldValue>() }
     var focused by remember(state.projectId, state.bank) { mutableIntStateOf(0) }
+    val focusManager = LocalFocusManager.current
     val bank = state.project?.banks?.getOrNull(state.bank)
 
     fun type(index: Int, value: TextFieldValue) {
@@ -112,14 +119,16 @@ fun StudioScreen(model: StudioModel, choices: List<EmojiChoice>, onUsbTest: () -
         },
         bottomBar = {
             Column(Modifier.navigationBarsPadding().imePadding()) {
-                if (bank != null && bank.mode != BankMode.ANIMATION) EmojiBar(choices, onPick = ::insert)
+                // A lambda, not ::insert: references to a local function compare equal, so the bar would be
+                // skipped and keep the first insert with the bank from before a removal.
+                if (bank != null && bank.mode != BankMode.ANIMATION) EmojiBar(choices, onPick = { insert(it) })
                 SendBarView(state.bar, onSend = model::send)
             }
         },
     ) { padding ->
         LazyColumn(
             Modifier.padding(padding).fillMaxWidth(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+            contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             state.offer?.let { offer -> item { UpdateRow(offer.version, offer.url) } }
@@ -148,7 +157,14 @@ fun StudioScreen(model: StudioModel, choices: List<EmojiChoice>, onUsbTest: () -
                             hidden = index in hidden,
                             onChange = { type(index, it) },
                             onFocus = { focused = index },
-                            onRemove = { model.removeMessage(index) },
+                            onRemove = {
+                                // The fields below move up a place, so no field may keep the focus
+                                // (and the bar's target) of the one removed: the bar types into message 1.
+                                focusManager.clearFocus()
+                                focused = 0
+                                fields.clear()
+                                model.removeMessage(index)
+                            },
                         )
                     }
                     // A one-message effect shows only message 1, so it offers no second field (E7).
@@ -258,7 +274,7 @@ private fun EmojiBar(choices: List<EmojiChoice>, onPick: (String) -> Unit) {
     LazyRow(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp),
     ) {
         items(choices, key = { it.name }) { choice ->
             val label = stringResource(R.string.badge_emoji, choice.name.replace('_', ' '))
@@ -282,7 +298,7 @@ private fun PixelArt(bitmap: Bitmap1, modifier: Modifier) {
         val top = (size.height - pitch * Bitmap1.HEIGHT) / 2
         for (y in 0 until Bitmap1.HEIGHT) for (x in 0 until bitmap.width) {
             if (bitmap[x, y]) {
-                drawRect(Color(255, 45, 25), topLeft = androidx.compose.ui.geometry.Offset(left + x * pitch, top + y * pitch), size = androidx.compose.ui.geometry.Size(pitch * 0.9f, pitch * 0.9f))
+                drawRect(LED_ON, topLeft = Offset(left + x * pitch, top + y * pitch), size = Size(pitch * 0.9f, pitch * 0.9f))
             }
         }
     }
@@ -297,7 +313,7 @@ private fun SendBarView(bar: SendBar?, onSend: () -> Unit) {
         is ContentState.TooLarge -> if (content.overByColumns > 0) {
             pluralStringResource(R.plurals.too_large, content.overByColumns, content.overByColumns)
         } else {
-            stringResource(R.string.too_many_frames, content.banksOverFrames.joinToString())
+            pluralStringResource(R.plurals.too_many_frames, content.banksOverFrames.size, content.banksOverFrames.joinToString())
         }
         else -> if (!bar.connected) {
             stringResource(R.string.plug_in)
@@ -322,7 +338,13 @@ private fun SendBarView(bar: SendBar?, onSend: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SendSheetView(sheet: SendSheet, onRetry: () -> Unit, onClose: () -> Unit) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { sheet !is SendSheet.Sending })
+    // The remembered sheet state keeps its first callback, so the callback reads the current sheet.
+    val current by rememberUpdatedState(sheet)
+    // It may always open; while sending it may not be swiped or backed away.
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { it != SheetValue.Hidden || current !is SendSheet.Sending },
+    )
     ModalBottomSheet(onDismissRequest = onClose, sheetState = sheetState) {
         Column(
             Modifier.fillMaxWidth().padding(24.dp).semantics { liveRegion = LiveRegionMode.Polite },

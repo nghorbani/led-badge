@@ -26,13 +26,15 @@ fun interface ProjectSink {
  * The screen calls [flush] when the app goes to the background and awaits it before switching
  * projects; the save that editing another project starts runs on its own and is not awaited.
  * A failed save goes to [onError] and stays pending for the next try; a save the sink refuses
- * (the project was deleted, or a newer revision is on disk) is dropped.
+ * (the project was deleted, or a newer revision is on disk) is dropped. [onSaved] hears of every
+ * save that went through without an error, so a shown error can go away again.
  */
 class Autosaver(
     private val scope: CoroutineScope,
     private val sink: ProjectSink,
     private val delayMs: Long = 500,
     private val onError: (Throwable) -> Unit = {},
+    private val onSaved: (String) -> Unit = {},
 ) {
     private class Pending(val project: Project, val revision: Long)
 
@@ -66,6 +68,7 @@ class Autosaver(
                     sink.save(id, edit.project, edit.revision)
                     // Saved or refused, this edit is done; one that arrived during the save stays pending.
                     synchronized(pending) { if (pending[id] === edit) pending.remove(id) }
+                    onSaved(id)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

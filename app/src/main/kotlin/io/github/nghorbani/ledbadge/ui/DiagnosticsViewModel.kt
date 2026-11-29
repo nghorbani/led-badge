@@ -3,6 +3,7 @@ package io.github.nghorbani.ledbadge.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.nghorbani.ledbadge.BadgeStudioApp
 import io.github.nghorbani.ledbadge.usb.BadgeUsb
 import io.github.nghorbani.ledbadge.usb.SendResult
 import io.github.nghorbani.ledbadge.usb.SendTrace
@@ -48,6 +49,8 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
     fun sendTestSet() {
         if (_state.value.send is SendState.Sending) return
         val trace = SendTrace()
+        // This writes the badge too: the Studio's "no changes since" no longer holds.
+        (getApplication<Application>() as BadgeStudioApp).graph.ledger.forget()
         _state.update { it.copy(send = SendState.Sending(0, 0), log = emptyList()) }
         viewModelScope.launch {
             val send = try {

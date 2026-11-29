@@ -1,6 +1,10 @@
 package io.github.nghorbani.ledbadge
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -20,15 +24,25 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.nghorbani.ledbadge.ui.DiagnosticsScreen
 import io.github.nghorbani.ledbadge.ui.DiagnosticsViewModel
+import io.github.nghorbani.ledbadge.ui.SendState
 import io.github.nghorbani.ledbadge.ui.StudioScreen
 import io.github.nghorbani.ledbadge.ui.StudioViewModel
 
 class MainActivity : ComponentActivity() {
     private val studio: StudioViewModel by viewModels()
     private val diagnostics: DiagnosticsViewModel by viewModels()
+
+    /** Plugging the badge in or out while the app is in front updates the send bar at once. */
+    private val usbChanges = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            studio.model.refreshConnection()
+            diagnostics.refresh()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,7 +51,14 @@ class MainActivity : ComponentActivity() {
             BadgeStudioTheme {
                 var usbTest by rememberSaveable { mutableStateOf(false) }
                 if (usbTest) {
-                    BackHandler { usbTest = false }
+                    val test by diagnostics.state.collectAsStateWithLifecycle()
+                    // Back waits while the USB test writes the badge, so the Studio cannot start a second transfer.
+                    BackHandler {
+                        if (test.send !is SendState.Sending) {
+                            usbTest = false
+                            studio.model.refreshConnection()
+                        }
+                    }
                     DiagnosticsScreen(diagnostics)
                 } else {
                     val choices by studio.emojiChoices.collectAsStateWithLifecycle()
@@ -60,10 +81,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        val filter = IntentFilter().apply {
+            addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
+            addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
+        }
+        ContextCompat.registerReceiver(this, usbChanges, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         studio.onForeground()
     }
 
     override fun onStop() {
+        unregisterReceiver(usbChanges)
         studio.onBackground()
         super.onStop()
     }
