@@ -176,6 +176,66 @@ class AutosaverTest {
     }
 
     @Test
+    fun editingAnotherProjectDropsAPendingEditOfADeletedProject() = runTest {
+        val store = ProjectStore(dir)
+        val gone = store.create(project("GONE"))
+        val other = store.create(project("START"))
+        val calls = mutableListOf<String>()
+        val saver = Autosaver(backgroundScope, ProjectSink { id, p, r -> calls += id; store.save(id, p, r) })
+        saver.edit(gone, project("LATE"))
+        store.delete(gone)
+        saver.edit(other, project("OTHER"))
+        runCurrent()
+        assertEquals(listOf(gone), calls)
+        saver.flush()
+        assertEquals(listOf(gone, other), calls)
+        assertEquals(listOf(other), store.list().map { it.id })
+        assertEquals("OTHER", store.load(other)!!.banks[0].messages.single())
+    }
+
+    @Test
+    fun aRefusedSaveIsDroppedAndNotRetried() = runTest {
+        val calls = mutableListOf<String>()
+        val errors = mutableListOf<Throwable>()
+        val saver = Autosaver(backgroundScope, ProjectSink { id, _, _ -> calls += id; false }, delayMs = 500, onError = { errors += it })
+        saver.edit("a", project("STALE"))
+        saver.flush()
+        saver.flush()
+        advanceTimeBy(1000)
+        runCurrent()
+        assertEquals(listOf("a"), calls)
+        assertTrue(errors.isEmpty())
+    }
+
+    @Test
+    fun editingAnotherProjectDropsARefusedSaveToo() = runTest {
+        val calls = mutableListOf<String>()
+        val errors = mutableListOf<Throwable>()
+        val saver = Autosaver(backgroundScope, ProjectSink { id, _, _ -> calls += id; id != "a" }, delayMs = 500, onError = { errors += it })
+        saver.edit("a", project("STALE"))
+        saver.edit("b", project("B"))
+        runCurrent()
+        assertEquals(listOf("a"), calls)
+        saver.flush()
+        assertEquals(listOf("a", "b"), calls)
+        assertTrue(errors.isEmpty())
+    }
+
+    @Test
+    fun aSaveThatFailsWhenAnotherEditTriggersItStaysPending() = runTest {
+        val sink = FakeSink().apply { failNext = true }
+        val errors = mutableListOf<Throwable>()
+        val saver = Autosaver(backgroundScope, sink, delayMs = 500, onError = { errors += it })
+        saver.edit("a", project("A"))
+        saver.edit("b", project("B"))
+        runCurrent()
+        assertEquals(1, errors.size)
+        assertTrue(sink.saves.isEmpty())
+        saver.flush()
+        assertEquals(listOf("a" to "A", "b" to "B"), sink.saved())
+    }
+
+    @Test
     fun editsFromTwoThreadsEachLeaveTheirNewest() {
         val errors = Collections.synchronizedList(mutableListOf<Throwable>())
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> errors += e })

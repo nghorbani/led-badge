@@ -93,13 +93,17 @@ object Releases {
         return if (hasApk) Offer(version.toString(), PAGE + "v$version") else null
     }
 
-    /** For a 403 or 429: the time the server allows the next request, from its headers. */
+    /**
+     * For a 403 or 429: the time the server allows the next request, from its headers. A negative
+     * value, or one so large the time would overflow, is ignored; so is a Retry-After over a day,
+     * like any retry time more than a day ahead ([UpdateSchedule.isDue]).
+     */
     fun retryAt(status: Int, headers: Map<String, String>, now: Long): Long? {
         if (status != 403 && status != 429) return null
         val h = headers.mapKeys { it.key.lowercase() }
-        h["retry-after"]?.trim()?.toLongOrNull()?.let { return now + it * 1000 }
+        h["retry-after"]?.trim()?.toLongOrNull()?.takeIf { it in 0..UpdateSchedule.DAY / 1000 }?.let { return now + it * 1000 }
         if (h["x-ratelimit-remaining"]?.trim() == "0") {
-            h["x-ratelimit-reset"]?.trim()?.toLongOrNull()?.let { return it * 1000 }
+            h["x-ratelimit-reset"]?.trim()?.toLongOrNull()?.takeIf { it in 0..Long.MAX_VALUE / 1000 }?.let { return it * 1000 }
         }
         return null
     }

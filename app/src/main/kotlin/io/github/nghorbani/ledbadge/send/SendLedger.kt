@@ -35,9 +35,11 @@ data class SendBar(val connected: Boolean, val content: ContentState) {
  * Tracks what was sent. The badge holds one buffer, so there is one record for the whole app; it
  * never claims to know what the badge shows, since the laptop or another project may have written
  * it since. A send freezes its content key when it starts ([begin]); the record is written only
- * after every block went through, so edits made during the send stay "changes not sent". A failed
- * or partial send clears the record. Only the result of the latest send counts, once: a result
- * for an older ticket, or a second one for the same ticket, is ignored. Called from one thread.
+ * after every block went through, so edits made during the send stay "changes not sent". Starting
+ * a send clears the record, so a send cut short by the app dying never leaves the earlier one
+ * looking up to date; a failed or partial send leaves it cleared. Only the result of the latest
+ * send counts, once: a result for an older ticket, or a second one for the same ticket, is
+ * ignored. Called from one thread.
  */
 class SendLedger(private val store: LastSentStore, private val clock: () -> Long = System::currentTimeMillis) {
     /** The content of one send, fixed when it starts. */
@@ -46,7 +48,10 @@ class SendLedger(private val store: LastSentStore, private val clock: () -> Long
     private var lastFailed = false
     private var current: Ticket? = null
 
-    fun begin(ready: Compiled.Ready) = Ticket(ready.contentKey).also { current = it }
+    fun begin(ready: Compiled.Ready): Ticket {
+        store.write(null)
+        return Ticket(ready.contentKey).also { current = it }
+    }
 
     fun succeeded(ticket: Ticket) {
         if (!settle(ticket)) return

@@ -96,6 +96,48 @@ class ProjectStoreTest {
     }
 
     @Test
+    fun deletingTwiceOrAnIdNeverCreatedDoesNothing() = runTest {
+        val keep = store.create(project("Keep"))
+        val id = store.create(project("Once"))
+        store.delete(id)
+        store.delete(id)
+        store.delete("never-created")
+        assertEquals(listOf(keep), store.list().map { it.id })
+    }
+
+    @Test
+    fun deleteIgnoresTheRevisionOnRecord() = runTest {
+        val id = store.create(project("P"))
+        assertTrue(store.save(id, project("P", "NEW"), revision = 99))
+        store.delete(id)
+        assertTrue(store.list().isEmpty())
+        assertFalse(File(dir, "$id.json").exists())
+    }
+
+    @Test
+    fun aDeleteThatFailsThrowsAndKeepsTheProject() = runTest {
+        val id = store.create(project("Stuck"))
+        assertTrue(store.save(id, project("Stuck", "NEW"), revision = 5))
+        val file = File(dir, "$id.json")
+        val saved = file.readBytes()
+        // Something the system will not delete in the file's place: a folder with a file in it.
+        file.delete()
+        val child = File(file, "child").apply { parentFile!!.mkdirs(); writeText("x") }
+        try {
+            store.delete(id)
+            fail("the delete should have thrown")
+        } catch (e: IOException) {
+            // expected
+        }
+        child.delete()
+        file.delete()
+        file.writeBytes(saved)
+        assertEquals(listOf(id), store.list().map { it.id })
+        assertFalse(store.save(id, project("Stuck", "OLD"), revision = 4))
+        assertEquals("NEW", store.load(id)!!.banks[0].messages[0])
+    }
+
+    @Test
     fun aSaveOfAProjectThatIsNotThereIsRefused() = runTest {
         assertFalse(store.save("unknown", project("X"), revision = 1))
         assertFalse(File(dir, "unknown.json").exists())

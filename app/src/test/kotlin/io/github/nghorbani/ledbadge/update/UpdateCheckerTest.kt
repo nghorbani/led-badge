@@ -86,6 +86,17 @@ class UpdateCheckerTest {
         assertNull(Releases.retryAt(403, emptyMap(), now = 1000))
     }
 
+    @Test
+    fun aRetryTimeThatOverflowsOrRunsBackwardsIsIgnored() {
+        val huge = Long.MAX_VALUE.toString()
+        assertNull(Releases.retryAt(429, mapOf("retry-after" to huge), now = 1000))
+        assertNull(Releases.retryAt(429, mapOf("retry-after" to "-5"), now = 1000))
+        assertNull(Releases.retryAt(429, mapOf("retry-after" to "86401"), now = 1000))
+        assertEquals(1000L + 86_400_000, Releases.retryAt(429, mapOf("retry-after" to "86400"), now = 1000))
+        assertNull(Releases.retryAt(403, mapOf("x-ratelimit-remaining" to "0", "x-ratelimit-reset" to huge), now = 1000))
+        assertNull(Releases.retryAt(403, mapOf("x-ratelimit-remaining" to "0", "x-ratelimit-reset" to "-1"), now = 1000))
+    }
+
     private class FakeState(var schedule: UpdateSchedule = UpdateSchedule(null)) : UpdateStateStore {
         override fun read() = schedule
         override fun write(schedule: UpdateSchedule) {
@@ -159,5 +170,20 @@ class UpdateCheckerTest {
         assertEquals(listOf("0.2.0", "0.2.0"), results.map { it?.version })
         assertEquals(2, source.calls)
         assertEquals(7 * day, state.schedule.lastAttempt)
+    }
+
+    @Test
+    fun aCancelledCheckEndsCancelledAndRecordsNoAttempt() = runTest {
+        val state = FakeState()
+        val source = FakeSource(open = false) { HttpReply(200, emptyMap(), release("v0.2.0")) }
+        val checker = UpdateChecker(source, state, installed = "0.1.4", clock = { 7 * day })
+        val leader = async { checker.checkIfDue() }
+        runCurrent()
+        leader.cancel()
+        runCurrent()
+        assertTrue(leader.isCancelled)
+        assertNull(state.schedule.lastAttempt)
+        source.gate.complete(Unit)
+        assertEquals("0.2.0", checker.checkIfDue()?.version)
     }
 }

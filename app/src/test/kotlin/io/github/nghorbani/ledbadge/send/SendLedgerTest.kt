@@ -80,6 +80,16 @@ class SendLedgerTest {
     }
 
     @Test
+    fun aSendThatNeverReportsBackLeavesNoUpToDateRecord() {
+        val store = MemoryStore()
+        val first = SendLedger(store, clock = { 1000 })
+        first.succeeded(first.begin(compile(partyA) as Compiled.Ready))
+        // The next send starts and the app dies before the transfer ends.
+        SendLedger(store, clock = { 2000 }).begin(compile(partyA) as Compiled.Ready)
+        assertEquals(ContentState.ChangesNotSent, SendLedger(store, clock = { 3000 }).bar(true, compile(partyA)).content)
+    }
+
+    @Test
     fun aLateResultOfAnOlderSendIsIgnored() {
         val store = MemoryStore()
         val ledger = SendLedger(store, clock = { 1000 })

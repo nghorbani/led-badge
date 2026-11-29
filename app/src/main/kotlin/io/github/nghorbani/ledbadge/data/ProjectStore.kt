@@ -3,6 +3,7 @@ package io.github.nghorbani.ledbadge.data
 import io.github.nghorbani.ledbadge.core.Project
 import io.github.nghorbani.ledbadge.core.ProjectJson
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -23,8 +24,9 @@ data class ProjectInfo(val id: String, val name: String)
  * can arrive after a restart. A save of a project that is not on disk (deleted, or never created)
  * is refused, so a pending edit cannot bring a deleted project back.
  *
- * A folder has exactly one ProjectStore: the lock and the revision guard belong to the instance,
- * so a second store over the same folder would bypass both.
+ * A folder has exactly one ProjectStore for the life of the process (the app keeps it at
+ * application scope): the lock and the revision guard belong to the instance, so a second store
+ * over the same folder would bypass both, even one made after the first was dropped.
  */
 class ProjectStore(private val dir: File) : ProjectSink {
     private val lock = Mutex()
@@ -84,9 +86,13 @@ class ProjectStore(private val dir: File) : ProjectSink {
         true
     }
 
+    /**
+     * Removes project [id]; one that is not there is left as it is. Throws [IOException] when the
+     * file stays on disk, and then keeps the project in the list and its revision guard.
+     */
     suspend fun delete(id: String): Unit = io {
         val file = file(id) ?: return@io
-        file.delete()
+        if (!file.delete() && file.exists()) throw IOException("could not delete project $id")
         revisions.remove(id)
         val index = readIndex()
         writeIndex(Index(index.presetsCopied, index.order - id))
