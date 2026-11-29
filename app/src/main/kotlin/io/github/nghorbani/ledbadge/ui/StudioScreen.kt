@@ -92,6 +92,8 @@ fun StudioScreen(model: StudioModel, choices: List<EmojiChoice>, onUsbTest: () -
     var focused by remember(state.projectId, state.bank) { mutableIntStateOf(0) }
     val focusManager = LocalFocusManager.current
     val bank = state.project?.banks?.getOrNull(state.bank)
+    var effectsOpen by remember { mutableStateOf(false) }
+    var arrangeOpen by remember { mutableStateOf(false) }
 
     fun type(index: Int, value: TextFieldValue) {
         fields[index] = value
@@ -114,6 +116,7 @@ fun StudioScreen(model: StudioModel, choices: List<EmojiChoice>, onUsbTest: () -
                 state = state,
                 onSwitch = { id -> scope.launch { model.switchTo(id) } },
                 onNew = { index -> scope.launch { model.newFromPreset(index) } },
+                onArrange = { arrangeOpen = true },
                 onUsbTest = onUsbTest,
             )
         },
@@ -142,6 +145,7 @@ fun StudioScreen(model: StudioModel, choices: List<EmojiChoice>, onUsbTest: () -
                 )
             }
             if (bank != null) {
+                item { EffectSummary(bank, onOpen = { effectsOpen = true }) }
                 if (bank.mode == BankMode.ANIMATION) {
                     item { Text(pluralStringResource(R.plurals.animation_bank, bank.frames.size, bank.frames.size)) }
                 } else {
@@ -150,22 +154,26 @@ fun StudioScreen(model: StudioModel, choices: List<EmojiChoice>, onUsbTest: () -
                     }
                     val hidden = Effects.hiddenMessages(bank).toSet()
                     itemsIndexed(bank.messages) { index, text ->
-                        val value = fields[index]?.takeIf { it.text == text } ?: TextFieldValue(text, TextRange(text.length))
-                        MessageField(
-                            index = index,
-                            value = value,
-                            hidden = index in hidden,
-                            onChange = { type(index, it) },
-                            onFocus = { focused = index },
-                            onRemove = {
-                                // The fields below move up a place, so no field may keep the focus
-                                // (and the bar's target) of the one removed: the bar types into message 1.
-                                focusManager.clearFocus()
-                                focused = 0
-                                fields.clear()
-                                model.removeMessage(index)
-                            },
-                        )
+                        Column {
+                            // The messages a one-message effect leaves out are grouped under this line.
+                            if (index == 1 && hidden.isNotEmpty()) NotShownHeader(modeName(bank.mode), onBackToScroll = model::backToScroll)
+                            val value = fields[index]?.takeIf { it.text == text } ?: TextFieldValue(text, TextRange(text.length))
+                            MessageField(
+                                index = index,
+                                value = value,
+                                hidden = index in hidden,
+                                onChange = { type(index, it) },
+                                onFocus = { focused = index },
+                                onRemove = {
+                                    // The fields below move up a place, so no field may keep the focus
+                                    // (and the bar's target) of the one removed: the bar types into message 1.
+                                    focusManager.clearFocus()
+                                    focused = 0
+                                    fields.clear()
+                                    model.removeMessage(index)
+                                },
+                            )
+                        }
                     }
                     // A one-message effect shows only message 1, so it offers no second field (E7).
                     if (!BankMode.isSingleMessage(bank.mode) || bank.messages.isEmpty()) {
@@ -174,6 +182,33 @@ fun StudioScreen(model: StudioModel, choices: List<EmojiChoice>, onUsbTest: () -
                 }
             }
         }
+    }
+
+    if (effectsOpen && bank != null) {
+        EffectsSheet(
+            bank,
+            onDone = { effect ->
+                effectsOpen = false
+                model.applyEffect(effect)
+            },
+            onDismiss = { effectsOpen = false },
+        )
+    }
+    val project = state.project
+    if (arrangeOpen && project != null) {
+        ArrangeSheet(
+            project = project,
+            budget = state.compiled?.budget,
+            cleared = state.cleared,
+            actions = ArrangeActions(
+                move = model::moveBank,
+                duplicate = model::duplicateBank,
+                clear = model::clearBank,
+                undoClear = model::undoClear,
+                brightness = model::setBrightness,
+            ),
+            onDismiss = { arrangeOpen = false },
+        )
     }
 
     state.sheet?.let { sheet ->
@@ -196,8 +231,9 @@ private fun motionOf(bank: Bank): PreviewMotion = when {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun StudioTopBar(state: StudioState, onSwitch: (String) -> Unit, onNew: (Int) -> Unit, onUsbTest: () -> Unit) {
+private fun StudioTopBar(state: StudioState, onSwitch: (String) -> Unit, onNew: (Int) -> Unit, onArrange: () -> Unit, onUsbTest: () -> Unit) {
     var open by remember { mutableStateOf(false) }
+    var more by remember { mutableStateOf(false) }
     TopAppBar(
         title = {
             Box {
@@ -214,8 +250,25 @@ private fun StudioTopBar(state: StudioState, onSwitch: (String) -> Unit, onNew: 
                 }
             }
         },
-        actions = { TextButton(onClick = onUsbTest) { Text(stringResource(R.string.usb_test)) } },
+        actions = {
+            TextButton(onClick = onArrange) { Text(stringResource(R.string.arrange)) }
+            Box {
+                val label = stringResource(R.string.more)
+                TextButton(onClick = { more = true }, modifier = Modifier.semantics { contentDescription = label }) { Text("⋮") }
+                DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.usb_test)) }, onClick = { more = false; onUsbTest() })
+                }
+            }
+        },
     )
+}
+
+@Composable
+private fun NotShownHeader(effect: String, onBackToScroll: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 4.dp)) {
+        Text(stringResource(R.string.not_shown_with, effect), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+        TextButton(onClick = onBackToScroll) { Text(stringResource(R.string.back_to_scroll)) }
+    }
 }
 
 @Composable

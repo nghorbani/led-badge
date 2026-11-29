@@ -58,6 +58,17 @@ class ProjectEditsTest {
     }
 
     @Test
+    fun scrollDirectionsFollowTheirBankWhenItMoves() {
+        val memory = ScrollMemory()
+        memory.remember(bank = 2, mode = BankMode.SCROLL_DOWN)
+        memory.remember(bank = 5, mode = BankMode.SCROLL_UP)
+        memory.move(from = 2, to = 5)
+        assertEquals(BankMode.SCROLL_DOWN, memory.scrollFor(5))
+        assertEquals(BankMode.SCROLL_UP, memory.scrollFor(4)) // bank 6 moved up a place
+        assertEquals(BankMode.SCROLL_LEFT, memory.scrollFor(2))
+    }
+
+    @Test
     fun theSpeedLabelFollowsTheEffect() {
         assertEquals(SpeedKind.SCROLL, Effects.speedKind(BankMode.SCROLL_DOWN))
         assertEquals(SpeedKind.FRAMES, Effects.speedKind(BankMode.ANIMATION))

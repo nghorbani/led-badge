@@ -1,6 +1,7 @@
 package io.github.nghorbani.ledbadge.studio
 
 import io.github.nghorbani.ledbadge.core.Bank
+import io.github.nghorbani.ledbadge.core.BankMode
 import io.github.nghorbani.ledbadge.core.BankRenderer
 import io.github.nghorbani.ledbadge.core.BadgeLimits
 import io.github.nghorbani.ledbadge.core.Bitmap1
@@ -63,6 +64,8 @@ data class StudioState(
     val offer: Offer? = null,
     /** The last autosave failed; the last saved version is kept on disk. */
     val saveFailed: Boolean = false,
+    /** The bank (0-based) just cleared, while its undo is still possible. */
+    val cleared: Int? = null,
 )
 
 /**
@@ -107,6 +110,11 @@ class StudioModel(
 
     /** Send was pressed while the project on screen was still compiling; it goes out once that compile lands. */
     private var sendQueued = false
+
+    private var scrollMemory = ScrollMemory()
+
+    /** The bank a clear emptied, kept until the next edit so the clear can be undone. */
+    private var undo: Pair<Int, Bank>? = null
 
     /** Copies the presets in on the first start and opens the saved project and bank. */
     suspend fun open() {
@@ -180,6 +188,56 @@ class StudioModel(
 
     fun removeMessage(index: Int) = editBank { Messages.remove(it, index) }
 
+    /** The Effects sheet's choice for the open bank, applied on "Done". */
+    fun applyEffect(effect: Effect) {
+        val bank = _state.value.bank
+        val old = _state.value.project?.banks?.getOrNull(bank) ?: return
+        if (effect.mode !in BankMode.ALL || effect.speed !in BadgeLimits.SPEEDS) return
+        scrollMemory.remember(bank, old.mode)
+        editBank { Effects.apply(it, effect) }
+    }
+
+    /** "Back to scroll": the open bank scrolls again, the way it last scrolled. */
+    fun backToScroll() {
+        val bank = _state.value.project?.banks?.getOrNull(_state.value.bank) ?: return
+        applyEffect(Effects.of(bank).copy(mode = scrollMemory.scrollFor(_state.value.bank)))
+    }
+
+    /** Moves bank [from] to place [to]; the selection stays on the bank it was on. */
+    fun moveBank(from: Int, to: Int) {
+        val range = 0 until BadgeLimits.BANKS
+        if (from !in range || to !in range || from == to) return
+        scrollMemory.move(from, to)
+        editProject(bank = Banks.selectionAfterMove(_state.value.bank, from, to)) { Banks.move(it, from, to) }
+    }
+
+    /** Copies bank [index] into the next empty bank after it; false when every bank is in use. */
+    fun duplicateBank(index: Int): Boolean {
+        val project = _state.value.project ?: return false
+        if (index !in 0 until BadgeLimits.BANKS) return false
+        val (copied, _) = Banks.duplicate(project, index) ?: return false
+        editProject { copied }
+        return true
+    }
+
+    /** Empties bank [index]; [undoClear] brings it back until the next edit. */
+    fun clearBank(index: Int) {
+        val bank = _state.value.project?.banks?.getOrNull(index) ?: return
+        editProject { Banks.clear(it, index) }
+        undo = index to bank
+        _state.update { it.copy(cleared = index) }
+    }
+
+    fun undoClear() {
+        val (index, bank) = undo ?: return
+        editProject { project -> project.copy(banks = project.banks.toMutableList().also { it[index] = bank }) }
+    }
+
+    fun setBrightness(percent: Int) {
+        if (percent !in BadgeLimits.BRIGHTNESS) return
+        editProject { it.copy(brightness = percent) }
+    }
+
     /** Saves every pending edit now: the screen calls this when the app goes to the background. */
     suspend fun flush() = autosaver.flush()
 
@@ -239,18 +297,29 @@ class StudioModel(
         session.bank = bank
         compiledFor = null
         sendQueued = false
+        scrollMemory = ScrollMemory()
+        undo = null
         // A finished send sheet belongs to the project it sent; it goes with it.
-        _state.update { it.copy(projects = projects, projectId = id, project = project, bank = bank, compiled = null, bar = null, sheet = null) }
+        _state.update {
+            it.copy(projects = projects, projectId = id, project = project, bank = bank, compiled = null, bar = null, sheet = null, cleared = null)
+        }
         project?.let(::compile)
     }
 
     private fun editBank(change: (Bank) -> Bank) {
+        val index = _state.value.bank
+        editProject { project -> project.copy(banks = project.banks.toMutableList().also { it[index] = change(it[index]) }) }
+    }
+
+    /** Every edit goes through here: saved, recompiled, and the end of a pending undo. */
+    private fun editProject(bank: Int = _state.value.bank, change: (Project) -> Project) {
         val current = _state.value
         val id = current.projectId ?: return
         val project = current.project ?: return
-        val banks = project.banks.toMutableList().also { it[current.bank] = change(it[current.bank]) }
-        val edited = project.copy(banks = banks)
-        _state.update { it.copy(project = edited) }
+        val edited = change(project)
+        undo = null
+        session.bank = bank
+        _state.update { it.copy(project = edited, bank = bank, cleared = null) }
         autosaver.edit(id, edited)
         compile(edited)
     }

@@ -43,6 +43,13 @@ class ScrollMemory {
     }
 
     fun scrollFor(bank: Int): Int = directions[bank] ?: BankMode.SCROLL_LEFT
+
+    /** After [Banks.move]: each remembered direction stays with its bank. */
+    fun move(from: Int, to: Int) {
+        val moved = directions.mapKeys { (bank, _) -> Banks.selectionAfterMove(bank, from, to) }
+        directions.clear()
+        directions.putAll(moved)
+    }
 }
 
 object Banks {

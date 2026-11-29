@@ -1,11 +1,13 @@
 package io.github.nghorbani.ledbadge.ui
 
+import android.view.KeyEvent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -18,6 +20,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.nghorbani.ledbadge.core.BadgeAssets
+import io.github.nghorbani.ledbadge.core.BankMode
 import io.github.nghorbani.ledbadge.core.BankRenderer
 import io.github.nghorbani.ledbadge.core.Bitmap1
 import io.github.nghorbani.ledbadge.core.Compiled
@@ -107,6 +110,65 @@ class StudioScreenTest {
         rule.setContent { MaterialTheme { StudioScreen(model, choices, onUsbTest = {}) } }
         waitFor { model.state.value.bar != null }
         return model
+    }
+
+    /** Taps [text] and lets the paused clock run, so a sheet, dialog or menu has finished opening. */
+    private fun tap(text: String) {
+        rule.onNode(hasText(text) and hasClickAction()).performClick()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+    }
+
+    private fun tapLabel(label: String) {
+        rule.onNode(hasContentDescription(label)).performClick()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun theEffectsSheetTurnsABankToLaserAndBackToScroll() {
+        val model = start(FakeBadge(SendResult.Sent(110, viaSetReport = false)))
+        rule.onNodeWithText("Scroll left · speed 4").assertExists()
+        tap("Effects")
+        tap("Laser")
+        tap("Done")
+        tap("Show message 1") // bank 1 holds six messages, Laser shows one
+        waitFor { model.state.value.project!!.banks[0].mode == BankMode.LASER }
+        rule.onNodeWithText("Not shown with Laser").assertExists()
+        assertEquals(6, model.state.value.project!!.banks[0].messages.size)
+        tap("Back to scroll")
+        waitFor { model.state.value.project!!.banks[0].mode == BankMode.SCROLL_LEFT }
+    }
+
+    @Test
+    fun closingTheEffectsSheetWithoutDoneChangesNothing() {
+        val model = start(FakeBadge(SendResult.Sent(110, viaSetReport = false)))
+        val before = model.state.value.project!!.banks[0]
+        tap("Effects")
+        tap("Still")
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertEquals(before, model.state.value.project!!.banks[0])
+    }
+
+    @Test
+    fun theArrangeSheetMovesClearsUndoesAndSetsBrightness() {
+        val model = start(FakeBadge(SendResult.Sent(110, viaSetReport = false)))
+        val before = model.state.value.project!!.banks
+        tap("Arrange")
+        rule.onNode(hasText("Badge space", substring = true)).assertExists()
+        tapLabel("Actions for bank 1")
+        tap("Move down")
+        waitFor { model.state.value.project!!.banks[1] == before[0] }
+        assertEquals(1, model.state.value.bank) // the selection went with its bank
+        tapLabel("Actions for bank 3")
+        tap("Clear")
+        waitFor { model.state.value.project!!.banks[2].messages.isEmpty() }
+        tap("Undo")
+        waitFor { model.state.value.project!!.banks[2] == before[2] }
+        tap("100%")
+        waitFor { model.state.value.project!!.brightness == 100 }
     }
 
     @Test

@@ -1,6 +1,7 @@
 package io.github.nghorbani.ledbadge.studio
 
 import io.github.nghorbani.ledbadge.core.BadgeAssets
+import io.github.nghorbani.ledbadge.core.BankMode
 import io.github.nghorbani.ledbadge.core.BankRenderer
 import io.github.nghorbani.ledbadge.core.Compiled
 import io.github.nghorbani.ledbadge.core.GlyphRasterizer
@@ -358,6 +359,96 @@ class StudioModelTest {
         studio.switchTo(other)
         assertEquals(other, studio.state.value.projectId)
         assertNull(studio.state.value.sheet)
+    }
+
+    @Test
+    fun anEffectFromTheSheetChangesTheOpenBankAndIsSaved() = runTest {
+        val studio = model()
+        studio.open()
+        runCurrent()
+        val before = (studio.state.value.compiled as Compiled.Ready).contentKey
+        studio.applyEffect(Effect(mode = BankMode.LASER, speed = 7, blink = true, border = true))
+        runCurrent()
+        val bank = studio.state.value.project!!.banks[0]
+        assertEquals(Effect(BankMode.LASER, 7, true, true), Effects.of(bank))
+        assertTrue((studio.state.value.compiled as Compiled.Ready).contentKey != before)
+        studio.flush()
+        assertEquals(BankMode.LASER, ProjectStore(dir).load(studio.state.value.projectId!!)!!.banks[0].mode)
+    }
+
+    @Test
+    fun backToScrollUsesTheDirectionTheBankLastScrolled() = runTest {
+        val studio = model()
+        studio.open()
+        val effect = Effects.of(studio.state.value.project!!.banks[0])
+        studio.applyEffect(effect.copy(mode = BankMode.SCROLL_UP))
+        studio.applyEffect(effect.copy(mode = BankMode.LASER))
+        studio.backToScroll()
+        assertEquals(BankMode.SCROLL_UP, studio.state.value.project!!.banks[0].mode)
+        studio.selectBank(4) // Party A's laser bank: it never scrolled here
+        studio.backToScroll()
+        assertEquals(BankMode.SCROLL_LEFT, studio.state.value.project!!.banks[4].mode)
+    }
+
+    @Test
+    fun aMovedBankKeepsTheSelectionAndItsScrollDirection() = runTest {
+        val studio = model()
+        studio.open()
+        val banks = studio.state.value.project!!.banks
+        studio.selectBank(2)
+        val effect = Effects.of(banks[2])
+        studio.applyEffect(effect.copy(mode = BankMode.SCROLL_DOWN))
+        studio.applyEffect(effect.copy(mode = BankMode.STILL))
+        studio.moveBank(from = 2, to = 5)
+        val moved = studio.state.value.project!!.banks
+        assertEquals(5, studio.state.value.bank)
+        assertEquals(banks[2].messages, moved[5].messages)
+        assertEquals(banks[3], moved[2])
+        studio.backToScroll()
+        assertEquals(BankMode.SCROLL_DOWN, studio.state.value.project!!.banks[5].mode)
+        studio.moveBank(from = 0, to = 1) // another bank moves past: the selection stays on its bank
+        assertEquals(5, studio.state.value.bank)
+        studio.flush()
+        assertEquals(banks[2].messages, ProjectStore(dir).load(studio.state.value.projectId!!)!!.banks[5].messages)
+    }
+
+    @Test
+    fun aDuplicateGoesIntoTheNextEmptyBankOrIsRefused() = runTest {
+        val studio = model()
+        studio.open()
+        assertFalse(studio.duplicateBank(0)) // Party A uses all eight banks
+        studio.clearBank(2)
+        assertTrue(studio.duplicateBank(0))
+        val banks = studio.state.value.project!!.banks
+        assertEquals(banks[0], banks[2])
+    }
+
+    @Test
+    fun aClearedBankComesBackWithUndoUntilTheNextEdit() = runTest {
+        val studio = model()
+        studio.open()
+        val before = studio.state.value.project!!.banks[1]
+        studio.clearBank(1)
+        assertEquals(1, studio.state.value.cleared)
+        assertTrue(Banks.isEmpty(studio.state.value.project!!.banks[1]))
+        studio.undoClear()
+        assertEquals(before, studio.state.value.project!!.banks[1])
+        assertNull(studio.state.value.cleared)
+        studio.clearBank(1)
+        studio.setMessage(0, "SOMETHING ELSE")
+        assertNull(studio.state.value.cleared)
+        studio.undoClear() // too late: nothing comes back
+        assertTrue(Banks.isEmpty(studio.state.value.project!!.banks[1]))
+    }
+
+    @Test
+    fun brightnessTakesTheBadgesFourSteps() = runTest {
+        val studio = model()
+        studio.open()
+        studio.setBrightness(100)
+        assertEquals(100, studio.state.value.project!!.brightness)
+        studio.setBrightness(60)
+        assertEquals(100, studio.state.value.project!!.brightness)
     }
 
     @Test
