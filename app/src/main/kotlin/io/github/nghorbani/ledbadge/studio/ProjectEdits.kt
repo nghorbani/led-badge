@@ -81,18 +81,16 @@ object Banks {
 object Messages {
     const val MAX_CODE_POINTS = 1000
 
-    fun set(bank: Bank, index: Int, text: String): Bank {
-        val capped = if (text.codePointCount(0, text.length) > MAX_CODE_POINTS) {
-            text.substring(0, text.offsetByCodePoints(0, MAX_CODE_POINTS))
-        } else {
-            text
-        }
-        return bank.copy(messages = bank.messages.toMutableList().also { it[index] = capped })
-    }
+    fun set(bank: Bank, index: Int, text: String): Bank =
+        bank.copy(messages = bank.messages.toMutableList().also { it[index] = cap(text) })
 
-    fun add(bank: Bank, text: String = ""): Bank = bank.copy(messages = bank.messages + text)
+    fun add(bank: Bank, text: String = ""): Bank = bank.copy(messages = bank.messages + cap(text))
 
     fun remove(bank: Bank, index: Int): Bank = bank.copy(messages = bank.messages.filterIndexed { i, _ -> i != index })
+
+    /** [text] cut to [MAX_CODE_POINTS] code points, so a surrogate pair is never split. */
+    private fun cap(text: String): String =
+        if (text.codePointCount(0, text.length) > MAX_CODE_POINTS) text.substring(0, text.offsetByCodePoints(0, MAX_CODE_POINTS)) else text
 }
 
 object Restore {

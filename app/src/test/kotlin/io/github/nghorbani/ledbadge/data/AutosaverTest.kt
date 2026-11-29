@@ -8,12 +8,14 @@ import java.nio.file.Files
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -113,6 +115,31 @@ class AutosaverTest {
         assertTrue(sink.saves.isEmpty())
         saver.flush()
         assertEquals(listOf("a" to "X"), sink.saved())
+    }
+
+    @Test
+    fun anEditMadeWhileItsProjectIsSavingIsSavedNext() = runTest {
+        val saving = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val saved = mutableListOf<String>()
+        val sink = ProjectSink { _, project, _ ->
+            val text = project.banks[0].messages.single()
+            if (text == "FIRST") {
+                saving.complete(Unit)
+                release.await()
+            }
+            saved += text
+            true
+        }
+        val saver = Autosaver(backgroundScope, sink, delayMs = 500)
+        saver.edit("a", project("FIRST"))
+        val flushing = launch { saver.flush() }
+        saving.await()
+        saver.edit("a", project("SECOND"))
+        release.complete(Unit)
+        flushing.join()
+        saver.flush()
+        assertEquals(listOf("FIRST", "SECOND"), saved)
     }
 
     @Test

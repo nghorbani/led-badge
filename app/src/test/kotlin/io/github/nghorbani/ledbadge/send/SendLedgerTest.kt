@@ -72,11 +72,33 @@ class SendLedgerTest {
         val store = MemoryStore()
         val ledger = SendLedger(store, clock = { 1000 })
         ledger.succeeded(ledger.begin(compile(partyA) as Compiled.Ready))
-        ledger.begin(compile(partyA) as Compiled.Ready)
-        ledger.failed()
+        ledger.failed(ledger.begin(compile(partyA) as Compiled.Ready))
         assertNull(store.value)
         assertEquals(ContentState.LastSendFailed, ledger.bar(true, compile(partyA)).content)
         ledger.succeeded(ledger.begin(compile(partyA) as Compiled.Ready))
+        assertEquals(ContentState.UpToDate(at = 1000), ledger.bar(true, compile(partyA)).content)
+    }
+
+    @Test
+    fun aLateResultOfAnOlderSendIsIgnored() {
+        val store = MemoryStore()
+        val ledger = SendLedger(store, clock = { 1000 })
+        val older = ledger.begin(compile(edited(partyA)) as Compiled.Ready)
+        val newer = ledger.begin(compile(partyA) as Compiled.Ready)
+        ledger.succeeded(newer)
+        ledger.failed(older)
+        assertEquals(ContentState.UpToDate(at = 1000), ledger.bar(true, compile(partyA)).content)
+        ledger.succeeded(older)
+        assertEquals(ContentState.ChangesNotSent, ledger.bar(true, compile(edited(partyA))).content)
+        assertEquals(ContentState.UpToDate(at = 1000), ledger.bar(true, compile(partyA)).content)
+    }
+
+    @Test
+    fun aSecondResultOfTheSameSendIsIgnored() {
+        val ledger = SendLedger(MemoryStore(), clock = { 1000 })
+        val ticket = ledger.begin(compile(partyA) as Compiled.Ready)
+        ledger.succeeded(ticket)
+        ledger.failed(ticket)
         assertEquals(ContentState.UpToDate(at = 1000), ledger.bar(true, compile(partyA)).content)
     }
 

@@ -138,15 +138,19 @@ class ProjectStoreTest {
 
     @Test
     fun anIdThatIsNotAPlainNameIsRefused() = runTest {
-        val outside = File(dir.parentFile, "x.json")
+        val root = Files.createTempDirectory("traversal").toFile()
         try {
+            val inside = File(root, "projects").apply { mkdirs() }
+            val outside = File(root, "x.json").apply { writeText(ProjectJson.encode(project("OUTSIDE"))) }
+            val sentinel = outside.readText()
+            val store = ProjectStore(inside)
             assertFalse(store.save("../x", project("X"), revision = 1))
-            store.delete("../x")
-            assertFalse(outside.exists())
             assertNull(store.load("../x"))
-            assertEquals(emptyList<String>(), dir.list()!!.toList())
+            store.delete("../x")
+            assertEquals(sentinel, outside.readText())
+            assertEquals(emptyList<String>(), inside.list()!!.toList())
         } finally {
-            outside.delete()
+            root.deleteRecursively()
         }
     }
 }

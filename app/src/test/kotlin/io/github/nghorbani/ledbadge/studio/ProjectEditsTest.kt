@@ -106,6 +106,14 @@ class ProjectEditsTest {
     }
 
     @Test
+    fun anAddedMessageIsCappedLikeAnEditedOne() {
+        val long = ("a" + String(Character.toChars(0x1F600))).repeat(600)
+        val added = Messages.add(Bank(), long).messages.last()
+        assertEquals(1000, added.codePointCount(0, added.length))
+        assertEquals(long.substring(0, long.offsetByCodePoints(0, 1000)), added)
+    }
+
+    @Test
     fun restoringFallsBackToTheFirstProjectAndAValidBank() {
         val list = listOf(ProjectInfo("a", "Party A"), ProjectInfo("b", "Party B"))
         assertEquals("b" to 3, Restore.pick(list, savedId = "b", savedBank = 3))

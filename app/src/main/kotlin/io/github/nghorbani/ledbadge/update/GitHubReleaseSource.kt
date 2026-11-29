@@ -14,11 +14,14 @@ import kotlinx.coroutines.withContext
  * token, no cookies, no identifiers. HTTPS only, 5 s timeouts, redirects followed only within
  * api.github.com, and at most 256 KB of the reply read.
  */
-class GitHubReleaseSource(private val versionName: String) : ReleaseSource {
+class GitHubReleaseSource(
+    private val versionName: String,
+    private val open: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
+) : ReleaseSource {
     override suspend fun latest(): HttpReply = withContext(Dispatchers.IO) {
         var url = URL(LATEST)
         repeat(MAX_REDIRECTS + 1) {
-            val connection = url.openConnection() as HttpURLConnection
+            val connection = open(url)
             try {
                 connection.instanceFollowRedirects = false
                 connection.useCaches = false

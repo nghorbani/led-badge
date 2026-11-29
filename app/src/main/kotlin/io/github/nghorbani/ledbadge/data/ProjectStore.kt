@@ -22,6 +22,9 @@ data class ProjectInfo(val id: String, val name: String)
  * newer content. The guard lives in memory only: no save outlives the process, so nothing older
  * can arrive after a restart. A save of a project that is not on disk (deleted, or never created)
  * is refused, so a pending edit cannot bring a deleted project back.
+ *
+ * A folder has exactly one ProjectStore: the lock and the revision guard belong to the instance,
+ * so a second store over the same folder would bypass both.
  */
 class ProjectStore(private val dir: File) : ProjectSink {
     private val lock = Mutex()
