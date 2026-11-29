@@ -1,6 +1,7 @@
 package io.github.nghorbani.ledbadge.studio
 
 import io.github.nghorbani.ledbadge.core.Bitmap1
+import io.github.nghorbani.ledbadge.core.SpriteRules
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -71,7 +72,7 @@ class PixelCanvasTest {
         assertEquals(4, start.narrow().undo().image.width)
         val one = PixelCanvas(Bitmap1(1))
         assertSame(one, one.narrow())
-        val widest = PixelCanvas(Bitmap1(PixelCanvas.MAX_WIDTH))
+        val widest = PixelCanvas(Bitmap1(SpriteRules.MAX_WIDTH))
         assertSame(widest, widest.widen())
     }
 
@@ -83,6 +84,16 @@ class PixelCanvasTest {
         val undone = cleared.undo()
         assertTrue(undone.canRedo)
         assertFalse(undone.invert().canRedo)
+    }
+
+    @Test
+    fun aToolThatChangesNothingAddsNoUndoStep() {
+        val blank = canvas("....")
+        assertSame(blank, blank.clear())
+        assertSame(blank, blank.shift(dx = 1, dy = 0))
+        assertSame(blank, blank.mirror())
+        assertFalse(blank.clear().canUndo)
+        assertTrue(blank.invert().canUndo)
     }
 
     @Test

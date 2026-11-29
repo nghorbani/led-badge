@@ -63,6 +63,37 @@ class SpriteLibraryTest {
     }
 
     @Test
+    fun entriesThisVersionCannotUseStayInTheFileWhenASpriteIsAdded() = runBlocking {
+        val rows = List(11) { "..." }
+        // "mug" is an own sprite that a later built-in shadows; "ragged" has a short last row.
+        file.writeText(
+            """{"version": 1, "sprites": {"good": {"rows": ${json(rows)}}, "mug": {"rows": ${json(rows)}}, "ragged": {"rows": ${json(rows.dropLast(1) + "....")}}}}""",
+        )
+        val lib = library()
+        assertEquals(listOf("good"), lib.load().keys.toList())
+        assertEquals(SpriteNameProblem.TAKEN, lib.add("ragged", star)) // its name stays its own
+        assertNull(lib.add("star", star))
+        assertEquals(listOf("good", "star"), lib.load().keys.toList())
+        // Nothing was dropped from the file: without the built-in, the shadowed sprite is back.
+        assertEquals(listOf("good", "mug", "star"), SpriteLibrary(file, builtIn = emptySet()).load().keys.toList())
+        assertTrue(file.readText().contains("\"ragged\""))
+    }
+
+    @Test
+    fun aSecondDamagedFileDoesNotReplaceTheFirst() = runBlocking {
+        val lib = library()
+        file.writeText("{ first")
+        assertNull(lib.add("star", star))
+        file.writeText("{ second")
+        assertNull(lib.add("dot", Bitmap1.fromRows(listOf("#"))))
+        assertEquals("{ first", File(dir, "library.broken.json").readText())
+        assertEquals("{ second", File(dir, "library.broken-2.json").readText())
+        assertEquals(mapOf("dot" to Bitmap1.fromRows(listOf("#"))), lib.load())
+    }
+
+    private fun json(rows: List<String>) = rows.joinToString(",", "[", "]") { "\"$it\"" }
+
+    @Test
     fun aFailedWriteKeepsTheLastGoodLibrary() = runBlocking {
         val lib = library()
         lib.add("star", star)

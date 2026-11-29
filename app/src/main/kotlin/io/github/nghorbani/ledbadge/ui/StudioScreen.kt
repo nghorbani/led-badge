@@ -654,8 +654,9 @@ private fun EmojiBar(choices: List<EmojiChoice>, onPick: (String) -> Unit, onDra
                 Text(choice.emoji ?: ":${choice.name}:", style = MaterialTheme.typography.labelSmall, maxLines = 1)
             }
         }
-        // Last in the bar: a sprite of your own, drawn in the pixel editor, joins the bar when saved.
-        item(key = "draw") {
+        // Last in the bar: a sprite of your own, drawn in the pixel editor, joins the bar when saved. The
+        // key has a colon, which no sprite name can, so an own sprite called "draw" keeps its own key.
+        item(key = ":draw") {
             TextButton(onClick = onDraw, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.draw)) }
         }
     }

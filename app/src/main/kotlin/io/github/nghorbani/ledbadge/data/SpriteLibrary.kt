@@ -5,8 +5,8 @@ import io.github.nghorbani.ledbadge.core.SpriteLibraryJson
 import io.github.nghorbani.ledbadge.core.SpriteNameProblem
 import io.github.nghorbani.ledbadge.core.SpriteRules
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -14,42 +14,63 @@ import kotlinx.coroutines.withContext
 
 /**
  * The one owner of own sprites: `library.json` in the app's files ([SpriteLibraryJson]). Every
- * write goes through one lock and [AtomicFiles]. A file that cannot be read loads as an empty
- * library, and the next save moves it aside to `library.broken.json` first, so nothing in it is lost.
+ * write goes through one lock and [AtomicFiles], and keeps every entry it found, also those this
+ * version cannot use (a name a later built-in took, rows it cannot read). A file that is not a
+ * library at all loads as an empty library, and the next save moves it aside first, to
+ * `library.broken.json` or the next free `library.broken-N.json`, so nothing in it is lost.
  * Like [ProjectStore], a file has one SpriteLibrary for the life of the process.
  */
 class SpriteLibrary(private val file: File, private val builtIn: Set<String>) {
     private val lock = Mutex()
-    private val broken = File(file.parentFile, file.nameWithoutExtension + ".broken.json")
 
-    /** The own sprites in the order they were added. */
-    suspend fun load(): Map<String, Bitmap1> = io { read() ?: emptyMap() }
+    /** The own sprites in the order they were added; none when the file cannot be read now. */
+    suspend fun load(): Map<String, Bitmap1> = io {
+        try {
+            SpriteLibraryJson.usable(stored().orEmpty(), builtIn)
+        } catch (e: IOException) {
+            emptyMap()
+        }
+    }
 
     /**
      * Adds [image] as the new sprite [name]: null when saved, else why the name cannot be used (a
      * built-in or own sprite has it, or it breaks the rule). Throws for an image outside the width
-     * rule and when the write fails.
+     * rule and when reading or writing the file fails.
      */
     suspend fun add(name: String, image: Bitmap1): SpriteNameProblem? {
         require(SpriteRules.fits(image)) { "a sprite is 1 to ${SpriteRules.MAX_WIDTH} columns wide, got ${image.width}" }
         return io {
-            val current = read()
-            if (current == null && file.isFile) Files.move(file.toPath(), broken.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            val own = current.orEmpty()
-            SpriteRules.nameProblem(name, builtIn + own.keys)?.let { return@io it }
-            AtomicFiles.write(file, SpriteLibraryJson.encode(own + (name to image)).toByteArray())
+            val stored = stored()
+            if (stored == null) moveAside()
+            val entries = stored.orEmpty()
+            // A stored name stays taken even when this version cannot use its entry: the save keeps it.
+            SpriteRules.nameProblem(name, builtIn + entries.keys)?.let { return@io it }
+            AtomicFiles.write(file, SpriteLibraryJson.encodeStored(entries + (name to image.rows())).toByteArray())
             null
         }
     }
 
-    /** The library on disk; empty when there is none, null when the file cannot be read. */
-    private fun read(): Map<String, Bitmap1>? {
+    /**
+     * Every entry on disk, usable or not; empty when there is no file, null when it is not a library.
+     * A failed read throws, so a file that is fine is never moved aside.
+     */
+    private fun stored(): Map<String, List<String>>? {
         if (!file.isFile) return emptyMap()
+        val text = file.readText()
         return try {
-            SpriteLibraryJson.decode(file.readText(), builtIn)
-        } catch (e: Exception) {
+            SpriteLibraryJson.stored(text)
+        } catch (e: IllegalArgumentException) {
             null
         }
+    }
+
+    /** Moves the file that is not a library aside under a name no earlier one has, so none is replaced. */
+    private fun moveAside() {
+        val base = file.nameWithoutExtension + ".broken"
+        val target = generateSequence(1) { it + 1 }
+            .map { n -> File(file.parentFile, if (n == 1) "$base.json" else "$base-$n.json") }
+            .first { !it.exists() }
+        Files.move(file.toPath(), target.toPath())
     }
 
     private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { lock.withLock { block() } }

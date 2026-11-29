@@ -1,6 +1,7 @@
 package io.github.nghorbani.ledbadge.studio
 
 import io.github.nghorbani.ledbadge.core.Bitmap1
+import io.github.nghorbani.ledbadge.core.SpriteRules
 import kotlin.math.abs
 
 /**
@@ -64,8 +65,8 @@ class PixelCanvas private constructor(
 
     fun invert(): PixelCanvas = edit(current.width) { x, y -> !lit(x, y) }
 
-    /** One column more on the right, up to [MAX_WIDTH]. */
-    fun widen(): PixelCanvas = if (current.width >= MAX_WIDTH) this else edit(current.width + 1) { x, y -> lit(x, y) }
+    /** One column more on the right, up to [SpriteRules.MAX_WIDTH]. */
+    fun widen(): PixelCanvas = if (current.width >= SpriteRules.MAX_WIDTH) this else edit(current.width + 1) { x, y -> lit(x, y) }
 
     /** One column less on the right, down to one. */
     fun narrow(): PixelCanvas = if (current.width <= 1) this else edit(current.width - 1) { x, y -> lit(x, y) }
@@ -80,19 +81,20 @@ class PixelCanvas private constructor(
 
     private fun lit(x: Int, y: Int) = x in 0 until current.width && y in 0 until Bitmap1.HEIGHT && current[x, y]
 
-    /** One undo step: a new drawing [width] wide whose cell x, y is lit when [cell] says so. */
+    /**
+     * One undo step: a new drawing [width] wide whose cell x, y is lit when [cell] says so. A tool that
+     * changes nothing (Clear on a dark drawing) keeps the canvas and its history as they are.
+     */
     private fun edit(width: Int, cell: (Int, Int) -> Boolean): PixelCanvas {
         val next = Bitmap1(width)
         for (y in 0 until Bitmap1.HEIGHT) for (x in 0 until width) next[x, y] = cell(x, y)
+        if (next == current) return this
         return PixelCanvas(next, (undos + current).takeLast(HISTORY), emptyList())
     }
 
     companion object {
         /** A new drawing starts square, as wide as the badge is tall. */
         const val NEW_WIDTH = Bitmap1.HEIGHT
-
-        /** The widest own sprite. */
-        const val MAX_WIDTH = 256
 
         /** Undo steps kept. */
         const val HISTORY = 100

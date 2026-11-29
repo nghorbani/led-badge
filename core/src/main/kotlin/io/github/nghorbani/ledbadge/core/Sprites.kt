@@ -34,25 +34,34 @@ object SpriteLibraryJson {
         prettyPrintIndent = " "
     }
 
-    fun encode(sprites: Map<String, Bitmap1>): String =
-        json.encodeToString(LibraryFile.serializer(), LibraryFile(VERSION, sprites.mapValues { (_, image) -> LibrarySprite(image.rows()) }))
+    fun encode(sprites: Map<String, Bitmap1>): String = encodeStored(sprites.mapValues { (_, image) -> image.rows() })
+
+    /** A library file holding [entries] (name to rows) exactly as given. */
+    fun encodeStored(entries: Map<String, List<String>>): String =
+        json.encodeToString(LibraryFile.serializer(), LibraryFile(VERSION, entries.mapValues { (_, rows) -> LibrarySprite(rows) }))
 
     /**
-     * The sprites in [text]. An entry with a bad name, a [builtIn] name, a width outside the rules or
-     * rows other than 11 rows of '#' and '.' is left out, so the rest still loads. Throws when [text]
-     * is not a library at all.
+     * Every entry in [text] as stored, usable or not, so a save can keep the ones this version leaves
+     * out. Throws (an [IllegalArgumentException]) when [text] is not a library at all.
      */
-    fun decode(text: String, builtIn: Set<String>): Map<String, Bitmap1> {
-        val file = json.decodeFromString(LibraryFile.serializer(), text)
-        return file.sprites.entries.mapNotNull { (name, sprite) ->
-            val rows = sprite.rows
+    fun stored(text: String): Map<String, List<String>> =
+        json.decodeFromString(LibraryFile.serializer(), text).sprites.mapValues { (_, sprite) -> sprite.rows }
+
+    /**
+     * The sprites among [entries]. An entry with a bad name, a [builtIn] name, a width outside the
+     * rules or rows other than 11 rows of '#' and '.' is left out, so the rest still loads.
+     */
+    fun usable(entries: Map<String, List<String>>, builtIn: Set<String>): Map<String, Bitmap1> =
+        entries.entries.mapNotNull { (name, rows) ->
             val width = rows.firstOrNull()?.length ?: 0
             val fine = SpriteRules.nameProblem(name, builtIn) == null && rows.size == Bitmap1.HEIGHT &&
                 rows.all { row -> row.length == width && row.all { it == '#' || it == '.' } }
             val image = if (fine) Bitmap1.fromRows(rows, width = width) else null
             image?.takeIf(SpriteRules::fits)?.let { name to it }
         }.toMap()
-    }
+
+    /** The usable sprites in [text]; throws when [text] is not a library at all. */
+    fun decode(text: String, builtIn: Set<String>): Map<String, Bitmap1> = usable(stored(text), builtIn)
 }
 
 @Serializable

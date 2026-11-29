@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
@@ -60,7 +61,7 @@ import io.github.nghorbani.ledbadge.core.Bitmap1
 import io.github.nghorbani.ledbadge.core.SpriteNameProblem
 import io.github.nghorbani.ledbadge.core.SpriteRules
 import io.github.nghorbani.ledbadge.studio.PixelCanvas
-import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlin.math.floor
 
@@ -94,7 +95,8 @@ fun PixelEditorScreen(
     var tried by rememberSaveable { mutableStateOf(false) }
     var refused by rememberSaveable { mutableStateOf<SpriteNameProblem?>(null) }
     var failed by rememberSaveable { mutableStateOf(false) }
-    var saving by rememberSaveable { mutableStateOf(false) }
+    // Not saved across a rotation: the save's coroutine does not survive one, so Save must come back.
+    var saving by remember { mutableStateOf(false) }
     var askClear by rememberSaveable { mutableStateOf(false) }
     var askLeave by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -114,7 +116,9 @@ fun PixelEditorScreen(
             try {
                 val answer = onSave(name, canvas.image)
                 if (answer == null) onClose() else refused = answer
-            } catch (e: IOException) {
+            } catch (e: Exception) {
+                // A save cut short (the editor left the screen) is not a failure; any other one is shown.
+                if (e is CancellationException) throw e
                 failed = true
             } finally {
                 saving = false
@@ -223,8 +227,10 @@ private fun PixelGrid(canvas: PixelCanvas, moving: Boolean, cellDp: Float, onCan
     val scroll = rememberScrollState()
     val density = LocalDensity.current
     val cellPx = with(density) { cellDp.dp.toPx() }
-    // The gesture runs as long as the finger is down; it must see the canvas of each new frame.
+    // The gesture runs as long as the finger is down; it must see the canvas and cell size of each new
+    // frame. Keying it on the cell size instead would restart it at every zoom step of a pinch.
     val current by rememberUpdatedState(canvas)
+    val cellNow by rememberUpdatedState(cellPx)
     val label = pluralStringResource(R.plurals.pixel_grid, image.width, image.width)
     Box(
         Modifier
@@ -238,7 +244,7 @@ private fun PixelGrid(canvas: PixelCanvas, moving: Boolean, cellDp: Float, onCan
                 .size(width = (cellDp * image.width).dp, height = (cellDp * Bitmap1.HEIGHT).dp)
                 .testTag(PIXEL_GRID)
                 .semantics { contentDescription = label }
-                .pointerInput(moving, cellPx) {
+                .pointerInput(moving) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val before = current
@@ -248,8 +254,8 @@ private fun PixelGrid(canvas: PixelCanvas, moving: Boolean, cellDp: Float, onCan
                         var last: Pair<Int, Int>? = null
                         var zooming = false
                         fun paintAt(at: Offset) {
-                            val x = floor(at.x / cellPx).toInt()
-                            val y = floor(at.y / cellPx).toInt()
+                            val x = floor(at.x / cellNow).toInt()
+                            val y = floor(at.y / cellNow).toInt()
                             val from = last
                             last = x to y
                             val inside = x in 0 until working.image.width && y in 0 until Bitmap1.HEIGHT

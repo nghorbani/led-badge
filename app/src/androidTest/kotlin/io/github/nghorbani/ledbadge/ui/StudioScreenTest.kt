@@ -146,6 +146,7 @@ class StudioScreenTest {
         owner: LifecycleOwner? = null,
         keyboard: Boolean = true,
         height: Dp? = null,
+        onDraw: () -> Unit = {},
     ): StudioModel {
         val renderer = BankRenderer(TextLayout(BadgeAssets.load(), PaintGlyphRasterizer()))
         val model = StudioModel(
@@ -176,7 +177,7 @@ class StudioScreenTest {
             // [height] makes a short screen (a small phone, landscape or the keyboard up), where the open bank can leave the list.
             val bare: @Composable () -> Unit = {
                 Box(if (height == null) Modifier.fillMaxSize() else Modifier.height(height)) {
-                    MaterialTheme { StudioScreen(model, choices, onUsbTest = {}, reducedMotion = reducedMotion) }
+                    MaterialTheme { StudioScreen(model, choices, onUsbTest = {}, reducedMotion = reducedMotion, onDraw = onDraw) }
                 }
             }
             // Without the keyboard a field still takes the focus; the keyboard slides in on the system's
@@ -609,6 +610,18 @@ class StudioScreenTest {
         waitFor { model.state.value.bank == 1 }
         assertEquals(listOf(hidden), model.state.value.project!!.banks[1].messages)
         assertEquals(BankMode.LASER, model.state.value.project!!.banks[1].mode)
+    }
+
+    @Test
+    fun anOwnSpriteNamedDrawSitsBesideTheDrawButton() {
+        var drew = false
+        val own = EmojiChoice("draw", null, Bitmap1.fromRows(listOf("#")))
+        val model = start(FakeBadge(SendResult.Sent(110, viaSetReport = false)), choices = listOf(own), onDraw = { drew = true })
+        rule.onNode(hasText("Draw") and hasClickAction()).performClick()
+        rule.waitForIdle()
+        assertTrue("Draw opens the pixel editor", drew)
+        rule.onNode(hasContentDescription("Badge emoji draw")).performClick()
+        waitFor { model.state.value.project!!.banks[0].messages.any { ":draw:" in it } }
     }
 
     @Test
