@@ -10,11 +10,13 @@ Berrybase LED Name Tag. Bluetooth badges are not supported.
 
 ## Status
 
-Work in progress. On the phone, version 0.1.5 is still the USB test: it shows what the phone sees
-of the badge and sends the bundled set A (eight banks) to it. Underneath, the Kotlin core lays out
-text with emojis and sprites, renders the banks and encodes them; it reproduces both party sets
-byte for byte. The app side now has the project storage, autosave, the send state and the update
-check that the editor screen will use. The editor follows.
+Work in progress. From version 0.2.0 the app opens on the Studio: pick one of the eight banks,
+watch it on a large preview drawn as the badge's lights, type the messages, add badge emojis from
+the bar above the keyboard, and send all eight banks over a USB-C OTG cable. Projects are saved as
+you type; Party A and Party B come in as projects on the first start. The effect, speed and bank
+order settings, the chosen look and the frame and pixel editors follow; the USB test is one tap
+away from the Studio. Underneath, the Kotlin core lays out text with emojis and sprites, renders
+the banks and encodes them; it reproduces both party sets byte for byte.
 
 ## Text on the badge
 
@@ -125,8 +127,11 @@ approximate.
 - `app/`: the Android app (Jetpack Compose). `usb/` sends a buffer to the badge; `data/` keeps
   projects as JSON files written atomically, with a debounced autosave; `send/` tracks the last
   complete send; `update/` reads the latest GitHub release once a day; `studio/` holds the
-  editing rules of the Studio screen. `app/src/main/assets/diag/setA.bin` is the test buffer the
-  USB test sends.
+  editing rules of the Studio screen and `StudioModel`, the state behind it; `render/` draws
+  characters the badge font lacks with the phone's font; `ui/` holds the Compose screens. The
+  update check is the app's only network use: once a day it asks GitHub for this repository's
+  latest release, which sends GitHub the phone's IP address and the app version, nothing else.
+  `app/src/main/assets/diag/setA.bin` is the test buffer the USB test sends.
 - `fixtures/golden/`: reference buffers (`badge.bin`) and bank bitmaps (`slotN.png`, one pixel
   per LED) for two complete 8-bank sets. Tests for both the Python tools and the app compare
   against them; header bytes 38..43 hold the build time and are ignored.
