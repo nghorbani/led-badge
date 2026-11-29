@@ -47,7 +47,22 @@ data class Project(
     val name: String,
     val brightness: Int = 50,
     val banks: List<Bank> = List(BadgeLimits.BANKS) { Bank() },
-)
+) {
+    /**
+     * The first rule this project breaks, as text for the user, or null when it can be drawn and
+     * sent: eight banks, a brightness the badge has, and a known mode and speed in every bank. A
+     * file can hold anything, so whatever reads one checks this before using the project.
+     */
+    fun firstProblem(): String? {
+        if (banks.size != BadgeLimits.BANKS) return "a project has ${BadgeLimits.BANKS} banks, got ${banks.size}"
+        if (brightness !in BadgeLimits.BRIGHTNESS) return "brightness must be 25, 50, 75 or 100 %, got $brightness"
+        banks.forEachIndexed { i, bank ->
+            if (bank.mode !in BankMode.ALL) return "bank ${i + 1}: mode must be 0..8, got ${bank.mode}"
+            if (bank.speed !in BadgeLimits.SPEEDS) return "bank ${i + 1}: speed must be 1..8, got ${bank.speed}"
+        }
+        return null
+    }
+}
 
 /** Project files as JSON. Unknown fields are ignored, so files from a later version still open. */
 object ProjectJson {

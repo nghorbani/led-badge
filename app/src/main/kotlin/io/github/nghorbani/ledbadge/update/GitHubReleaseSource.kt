@@ -2,6 +2,7 @@ package io.github.nghorbani.ledbadge.update
 
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
@@ -43,29 +44,31 @@ class GitHubReleaseSource(private val versionName: String) : ReleaseSource {
         throw IOException("too many redirects")
     }
 
-    private fun allowedRedirect(from: URL, location: String?): URL {
-        val next = URL(from, location ?: throw IOException("redirect without a location"))
-        if (next.protocol != "https" || next.host != API_HOST) throw IOException("redirect outside $API_HOST")
-        return next
-    }
+    companion object {
+        private const val API_HOST = "api.github.com"
+        private const val LATEST = "https://$API_HOST/repos/nghorbani/led-badge/releases/latest"
+        private const val TIMEOUT_MS = 5000
+        private const val MAX_REDIRECTS = 3
+        private const val MAX_BYTES = 256 * 1024
 
-    private fun readLimited(stream: java.io.InputStream): String {
-        val out = ByteArrayOutputStream()
-        val buffer = ByteArray(8192)
-        while (true) {
-            val n = stream.read(buffer)
-            if (n < 0) break
-            out.write(buffer, 0, n)
-            if (out.size() > MAX_BYTES) throw IOException("reply larger than $MAX_BYTES bytes")
+        /** The next URL of a redirect; only https on [API_HOST] is followed. */
+        internal fun allowedRedirect(from: URL, location: String?): URL {
+            val next = URL(from, location ?: throw IOException("redirect without a location"))
+            if (next.protocol != "https" || next.host != API_HOST) throw IOException("redirect outside $API_HOST")
+            return next
         }
-        return out.toString(Charsets.UTF_8.name())
-    }
 
-    private companion object {
-        const val API_HOST = "api.github.com"
-        const val LATEST = "https://$API_HOST/repos/nghorbani/led-badge/releases/latest"
-        const val TIMEOUT_MS = 5000
-        const val MAX_REDIRECTS = 3
-        const val MAX_BYTES = 256 * 1024
+        /** The reply as text, refused when it is longer than [MAX_BYTES]. */
+        internal fun readLimited(stream: InputStream): String {
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            while (true) {
+                val n = stream.read(buffer)
+                if (n < 0) break
+                out.write(buffer, 0, n)
+                if (out.size() > MAX_BYTES) throw IOException("reply larger than $MAX_BYTES bytes")
+            }
+            return out.toString(Charsets.UTF_8.name())
+        }
     }
 }

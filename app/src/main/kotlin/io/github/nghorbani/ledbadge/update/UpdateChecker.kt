@@ -107,8 +107,9 @@ object Releases {
 
 /**
  * The once-a-day update check. Triggers that arrive while a check runs wait for that check and
- * get its result, so at most one request is in flight. Any failure shows nothing and is retried
- * when the next check is due.
+ * get its result, so at most one request is in flight. When the running check is cancelled (the
+ * screen that started it went away), a waiting trigger runs the check itself. Any failure shows
+ * nothing and is retried when the next check is due.
  */
 class UpdateChecker(
     private val source: ReleaseSource,
@@ -116,24 +117,39 @@ class UpdateChecker(
     private val installed: String,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
+    /** What a running check hands to the triggers waiting on it. */
+    private sealed interface Outcome {
+        class Done(val offer: Offer?) : Outcome
+
+        object Abandoned : Outcome
+    }
+
     private val lock = Mutex()
-    private var inFlight: CompletableDeferred<Offer?>? = null
+    private var inFlight: CompletableDeferred<Outcome>? = null
 
     suspend fun checkIfDue(): Offer? {
-        val shared = lock.withLock {
-            inFlight?.let { return@withLock it to false }
-            if (!state.read().isDue(clock())) return null
-            CompletableDeferred<Offer?>().also { inFlight = it } to true
+        while (true) {
+            val (shared, leads) = lock.withLock {
+                inFlight?.let { return@withLock it to false }
+                if (!state.read().isDue(clock())) return null
+                CompletableDeferred<Outcome>().also { inFlight = it } to true
+            }
+            if (!leads) {
+                when (val outcome = shared.await()) {
+                    is Outcome.Done -> return outcome.offer
+                    Outcome.Abandoned -> continue
+                }
+            }
+            var outcome: Outcome = Outcome.Abandoned
+            try {
+                val offer = fetch()
+                outcome = Outcome.Done(offer)
+                return offer
+            } finally {
+                withContext(NonCancellable) { lock.withLock { inFlight = null } }
+                shared.complete(outcome)
+            }
         }
-        if (!shared.second) return shared.first.await()
-        var offer: Offer? = null
-        try {
-            offer = fetch()
-        } finally {
-            withContext(NonCancellable) { lock.withLock { inFlight = null } }
-            shared.first.complete(offer)
-        }
-        return offer
     }
 
     private suspend fun fetch(): Offer? {

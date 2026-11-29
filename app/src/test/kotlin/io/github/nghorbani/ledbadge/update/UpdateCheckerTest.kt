@@ -144,4 +144,20 @@ class UpdateCheckerTest {
         assertEquals(1, source.calls)
         assertEquals(listOf("0.2.0", "0.2.0", "0.2.0"), results.map { it?.version })
     }
+
+    @Test
+    fun whenTheRunningCheckIsCancelledAWaitingTriggerRunsItsOwn() = runTest {
+        val state = FakeState()
+        val source = FakeSource(open = false) { HttpReply(200, emptyMap(), release("v0.2.0")) }
+        val checker = UpdateChecker(source, state, installed = "0.1.4", clock = { 7 * day })
+        val pending = List(3) { async { checker.checkIfDue() } }
+        runCurrent()
+        pending[0].cancel() // the screen that started the check went away mid-request
+        runCurrent()
+        source.gate.complete(Unit)
+        val results = pending.drop(1).awaitAll()
+        assertEquals(listOf("0.2.0", "0.2.0"), results.map { it?.version })
+        assertEquals(2, source.calls)
+        assertEquals(7 * day, state.schedule.lastAttempt)
+    }
 }

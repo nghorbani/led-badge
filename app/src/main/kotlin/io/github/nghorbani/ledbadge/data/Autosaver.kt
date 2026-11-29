@@ -1,6 +1,7 @@
 package io.github.nghorbani.ledbadge.data
 
 import io.github.nghorbani.ledbadge.core.Project
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -18,9 +19,14 @@ fun interface ProjectSink {
 
 /**
  * Saves edits [delayMs] after the last one, so typing writes once per pause instead of once per
- * key. Each edit of a project gets the next revision number. Editing another project saves the
- * pending one at once; [flush] saves everything pending (project switch, app to the background).
- * A failed save goes to [onError] and stays pending for the next try.
+ * key. Every edit gets the next revision from one counter for the whole process, so an autosaver
+ * created later (a new screen, a new ViewModel) still saves over what an earlier one wrote.
+ * Editing another project saves the pending one at once; [flush] saves everything pending.
+ *
+ * The screen calls [flush] when the app goes to the background and awaits it before switching
+ * projects; the save that editing another project starts runs on its own and is not awaited.
+ * A failed save goes to [onError] and stays pending for the next try; a save the sink refuses
+ * (the project was deleted, or a newer revision is on disk) is dropped.
  */
 class Autosaver(
     private val scope: CoroutineScope,
@@ -31,32 +37,35 @@ class Autosaver(
     private class Pending(val project: Project, val revision: Long)
 
     private val lock = Mutex()
+
+    /** Edited from any thread and read by the flushes, so every access holds its monitor. */
     private val pending = LinkedHashMap<String, Pending>()
-    private val revisions = HashMap<String, Long>()
     private var timer: Job? = null
 
     fun edit(id: String, project: Project) {
-        val revision = (revisions[id] ?: 0L) + 1
-        revisions[id] = revision
-        val others = pending.keys.any { it != id }
-        pending[id] = Pending(project, revision)
-        timer?.cancel()
-        if (others) scope.launch { flush(except = id) }
-        timer = scope.launch {
-            delay(delayMs)
-            flush()
+        val others = synchronized(pending) {
+            val others = pending.keys.any { it != id }
+            pending[id] = Pending(project, nextRevision())
+            timer?.cancel()
+            timer = scope.launch {
+                delay(delayMs)
+                flush()
+            }
+            others
         }
+        if (others) scope.launch { flush(except = id) }
     }
 
     suspend fun flush() = flush(except = null)
 
     private suspend fun flush(except: String?) = withContext(NonCancellable) {
         lock.withLock {
-            for ((id, edit) in pending.entries.filter { it.key != except }) {
+            val due = synchronized(pending) { pending.entries.filter { it.key != except }.map { it.key to it.value } }
+            for ((id, edit) in due) {
                 try {
                     sink.save(id, edit.project, edit.revision)
-                    // An edit that arrived during the save stays pending.
-                    if (pending[id] === edit) pending.remove(id)
+                    // Saved or refused, this edit is done; one that arrived during the save stays pending.
+                    synchronized(pending) { if (pending[id] === edit) pending.remove(id) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -64,5 +73,12 @@ class Autosaver(
                 }
             }
         }
+    }
+
+    companion object {
+        private val revisions = AtomicLong()
+
+        /** The next save revision; every save to a [ProjectStore] takes its revision from here. */
+        fun nextRevision(): Long = revisions.incrementAndGet()
     }
 }

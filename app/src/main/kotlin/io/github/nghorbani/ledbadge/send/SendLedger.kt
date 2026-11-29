@@ -57,17 +57,20 @@ class SendLedger(private val store: LastSentStore, private val clock: () -> Long
     }
 
     fun bar(connected: Boolean, compiled: Compiled, progress: Pair<Int, Int>? = null): SendBar {
-        val content = when {
-            progress != null -> ContentState.Sending(progress.first, progress.second)
-            compiled is Compiled.TooLarge -> ContentState.TooLarge(
-                overByColumns = compiled.budget.overBy * 8,
-                banksOverFrames = compiled.budget.banksOverFrames.map { it + 1 },
-            )
-            lastFailed -> ContentState.LastSendFailed
-            else -> {
-                val last = store.read()
-                val key = (compiled as Compiled.Ready).contentKey
-                if (last != null && last.contentKey == key) ContentState.UpToDate(last.at) else ContentState.ChangesNotSent
+        val content = if (progress != null) {
+            ContentState.Sending(progress.first, progress.second)
+        } else {
+            when (compiled) {
+                is Compiled.TooLarge -> ContentState.TooLarge(
+                    overByColumns = compiled.budget.overBy * 8,
+                    banksOverFrames = compiled.budget.banksOverFrames.map { it + 1 },
+                )
+                is Compiled.Ready -> if (lastFailed) {
+                    ContentState.LastSendFailed
+                } else {
+                    store.read()?.takeIf { it.contentKey == compiled.contentKey }?.let { ContentState.UpToDate(it.at) }
+                        ?: ContentState.ChangesNotSent
+                }
             }
         }
         return SendBar(connected, content)

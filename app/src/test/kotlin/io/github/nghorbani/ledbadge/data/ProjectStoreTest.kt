@@ -2,6 +2,7 @@ package io.github.nghorbani.ledbadge.data
 
 import io.github.nghorbani.ledbadge.core.Bank
 import io.github.nghorbani.ledbadge.core.Project
+import io.github.nghorbani.ledbadge.core.ProjectJson
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -92,5 +93,60 @@ class ProjectStoreTest {
         store.delete(id)
         assertTrue(store.list().isEmpty())
         assertNull(store.load(id))
+    }
+
+    @Test
+    fun aSaveOfAProjectThatIsNotThereIsRefused() = runTest {
+        assertFalse(store.save("unknown", project("X"), revision = 1))
+        assertFalse(File(dir, "unknown.json").exists())
+        val id = store.create(project("Gone"))
+        store.delete(id)
+        assertFalse(store.save(id, project("Back"), revision = 1))
+        assertTrue(store.list().isEmpty())
+    }
+
+    @Test
+    fun anInterruptedPresetCopyDoesNotDuplicateThePresets() = runTest {
+        // The first run wrote preset 1 and stopped before the index was written.
+        File(dir, "preset-1.json").writeText(ProjectJson.encode(project("Party A")))
+        val ids = store.ensurePresets(listOf(project("Party A"), project("Party B")))
+        assertEquals(listOf("preset-1", "preset-2"), ids)
+        assertEquals(listOf("Party A", "Party B"), store.list().map { it.name })
+        assertTrue(store.ensurePresets(listOf(project("Party A"), project("Party B"))).isEmpty())
+        assertEquals(2, store.list().size)
+    }
+
+    @Test
+    fun aProjectThatBreaksTheRulesIsSkipped() = runTest {
+        val id = store.create(project("Good"))
+        File(dir, "nobanks.json").writeText("""{"name": "Broken", "banks": []}""")
+        File(dir, "badbanks.json").writeText("""{"name": "Broken", "banks": "oops"}""")
+        val good = project("Mode")
+        File(dir, "badmode.json").writeText(ProjectJson.encode(good.copy(banks = listOf(good.banks[0].copy(mode = 9)) + good.banks.drop(1))))
+        assertEquals(listOf(id), store.list().map { it.id })
+        assertNull(store.load("nobanks"))
+        assertNull(store.load("badmode"))
+    }
+
+    @Test
+    fun leftoverTempFilesAreRemoved() = runTest {
+        val id = store.create(project("P"))
+        File(dir, ".$id.json.12345.tmp").writeText("half")
+        assertEquals(listOf(id), store.list().map { it.id })
+        assertEquals(listOf("$id.json", "index.txt"), dir.list()!!.sorted())
+    }
+
+    @Test
+    fun anIdThatIsNotAPlainNameIsRefused() = runTest {
+        val outside = File(dir.parentFile, "x.json")
+        try {
+            assertFalse(store.save("../x", project("X"), revision = 1))
+            store.delete("../x")
+            assertFalse(outside.exists())
+            assertNull(store.load("../x"))
+            assertEquals(emptyList<String>(), dir.list()!!.toList())
+        } finally {
+            outside.delete()
+        }
     }
 }

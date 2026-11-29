@@ -2,12 +2,25 @@ package io.github.nghorbani.ledbadge.data
 
 import io.github.nghorbani.ledbadge.core.Bank
 import io.github.nghorbani.ledbadge.core.Project
+import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.concurrent.thread
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -25,6 +38,15 @@ class AutosaverTest {
             saves += Triple(id, project.banks[0].messages.single(), revision)
             return true
         }
+
+        fun saved() = saves.map { it.first to it.second }
+    }
+
+    private val dir: File = Files.createTempDirectory("autosave").toFile()
+
+    @After
+    fun cleanUp() {
+        dir.deleteRecursively()
     }
 
     private fun project(message: String) = Project(name = "P", banks = listOf(Bank(messages = listOf(message))) + List(7) { Bank() })
@@ -41,7 +63,7 @@ class AutosaverTest {
         assertTrue(sink.saves.isEmpty())
         advanceTimeBy(2)
         runCurrent()
-        assertEquals(listOf(Triple("a", "HI", 2L)), sink.saves)
+        assertEquals(listOf("a" to "HI"), sink.saved())
     }
 
     @Test
@@ -50,7 +72,7 @@ class AutosaverTest {
         val saver = Autosaver(backgroundScope, sink, delayMs = 500)
         saver.edit("a", project("X"))
         saver.flush()
-        assertEquals(listOf(Triple("a", "X", 1L)), sink.saves)
+        assertEquals(listOf("a" to "X"), sink.saved())
         advanceTimeBy(1000)
         runCurrent()
         assertEquals(1, sink.saves.size)
@@ -63,10 +85,21 @@ class AutosaverTest {
         saver.edit("a", project("A"))
         saver.edit("b", project("B"))
         runCurrent()
-        assertEquals(listOf(Triple("a", "A", 1L)), sink.saves)
+        assertEquals(listOf("a" to "A"), sink.saved())
         advanceTimeBy(501)
         runCurrent()
-        assertEquals(Triple("b", "B", 1L), sink.saves.last())
+        assertEquals("b" to "B", sink.saved().last())
+    }
+
+    @Test
+    fun laterEditsCarryHigherRevisions() = runTest {
+        val sink = FakeSink()
+        val saver = Autosaver(backgroundScope, sink, delayMs = 500)
+        saver.edit("a", project("1"))
+        saver.flush()
+        saver.edit("a", project("2"))
+        saver.flush()
+        assertTrue(sink.saves[1].third > sink.saves[0].third)
     }
 
     @Test
@@ -79,7 +112,7 @@ class AutosaverTest {
         assertEquals(1, errors.size)
         assertTrue(sink.saves.isEmpty())
         saver.flush()
-        assertEquals(listOf(Triple("a", "X", 1L)), sink.saves)
+        assertEquals(listOf("a" to "X"), sink.saved())
     }
 
     @Test
@@ -87,5 +120,59 @@ class AutosaverTest {
         val sink = FakeSink()
         Autosaver(backgroundScope, sink, delayMs = 500).flush()
         assertTrue(sink.saves.isEmpty())
+    }
+
+    @Test
+    fun aNewAutosaverOverTheSameStoreStillSaves() = runTest {
+        val store = ProjectStore(dir)
+        val id = store.create(project("START"))
+        val first = Autosaver(backgroundScope, store)
+        repeat(5) { first.edit(id, project("FIRST$it")) }
+        first.flush()
+        val second = Autosaver(backgroundScope, store)
+        second.edit(id, project("SECOND"))
+        second.flush()
+        assertEquals("SECOND", store.load(id)!!.banks[0].messages.single())
+    }
+
+    @Test
+    fun aPendingEditOfADeletedProjectIsDropped() = runTest {
+        val store = ProjectStore(dir)
+        val id = store.create(project("GONE"))
+        val saver = Autosaver(backgroundScope, store)
+        saver.edit(id, project("LATE"))
+        store.delete(id)
+        saver.flush()
+        assertTrue(store.list().isEmpty())
+        assertNull(store.load(id))
+        assertEquals(listOf("index.txt"), dir.list()!!.toList())
+    }
+
+    @Test
+    fun editsFromTwoThreadsEachLeaveTheirNewest() {
+        val errors = Collections.synchronizedList(mutableListOf<Throwable>())
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> errors += e })
+        val newest = ConcurrentHashMap<String, Pair<Long, String>>()
+        val sink = ProjectSink { id, project, revision ->
+            newest.merge(id, revision to project.banks[0].messages.single()) { old, new -> if (new.first > old.first) new else old }
+            true
+        }
+        val saver = Autosaver(scope, sink, delayMs = 1, onError = { errors += it })
+        val edits = 20_000
+        val threads = listOf("a", "b").map { id ->
+            thread {
+                try {
+                    repeat(edits) { saver.edit(id, project("$id$it")) }
+                } catch (e: Throwable) {
+                    errors += e
+                }
+            }
+        }
+        threads.forEach { it.join() }
+        runBlocking { saver.flush() }
+        scope.cancel()
+        assertEquals(emptyList<Throwable>(), errors.toList())
+        assertEquals("a${edits - 1}", newest["a"]?.second)
+        assertEquals("b${edits - 1}", newest["b"]?.second)
     }
 }
