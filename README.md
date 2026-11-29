@@ -15,10 +15,12 @@ thumbnails. Tap a bank to open it with a large preview drawn as the badge's ligh
 messages, add badge emojis from the bar above the keyboard, and send all eight banks over a USB-C
 OTG cable. The Effects sheet sets a bank's effect, speed, blink and border, and a message's menu
 gives that one message an effect of its own (it gets a bank of its own in its place). Arrange
-moves, duplicates and clears banks and sets the brightness. Projects are saved as you type; Party
-A and Party B come in as projects on the first start. The frame and pixel editors follow; the USB
-test is one tap away from the Studio. Underneath, the Kotlin core lays out text with emojis and
-sprites, renders the banks and encodes them; it reproduces both party sets byte for byte.
+moves, duplicates and clears banks and sets the brightness. "Draw" at the end of the emoji bar
+opens a pixel editor for sprites of your own, which you then type as `:name:`. Projects are saved
+as you type; Party A and Party B come in as projects on the first start. The library screen and
+the frame editor follow; the USB test is one tap away from the Studio. Underneath, the Kotlin core
+lays out text with emojis and sprites, renders the banks and encodes them; it reproduces both party
+sets byte for byte.
 
 ## Text on the badge
 

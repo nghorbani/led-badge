@@ -28,14 +28,6 @@ their messages: bank tabs, a **memory list** (picked and built) and a memory map
 shows every bank as a row with a still thumbnail; the open bank unfolds in place with the moving
 preview, its messages and the Effects button.
 
-## Messages and effects
-
-The badge plays one effect, speed, blink and border per bank, so every message in a bank plays
-with that bank's effect. Each message's menu has "Effects": for a message that shares its bank,
-the message moves into a bank of its own in the place it plays (the messages after it follow in
-a bank with the old effect), using empty banks for room. A message alone in its bank, or the one
-a Still, Drop, Curtain or Laser bank shows, opens the bank's own Effects sheet.
-
 To render again (headless emulator running, Git Bash):
 
 ```
@@ -47,6 +39,25 @@ MSYS_NO_PATHCONV=1 adb pull /sdcard/Android/data/io.github.nghorbani.ledbadge/fi
 ```
 
 Without `leaveApksInstalledAfterRun` the test run uninstalls the app and its files with it.
+
+## Messages and effects
+
+The badge plays one effect, speed, blink and border per bank, so every message in a bank plays
+with that bank's effect. Each message's menu has "Effects": for a message that shares its bank,
+the message moves into a bank of its own in the place it plays (the messages after it follow in
+a bank with the old effect), using empty banks for room. A message alone in its bank, or the one
+a Still, Drop, Curtain or Laser bank shows, opens the bank's own Effects sheet.
+
+## Own sprites
+
+"Draw" at the end of the emoji bar opens the pixel editor: the sprite's lights on the dark panel,
+one cell per light, at least 24 dp each. Draw and Move are separate modes, so one finger either
+paints or pans and never both; two fingers zoom in either mode and take back a stroke they cut
+into. A stroke that starts on a lit cell darkens, and a fast stroke fills the cells between two
+touches. The tools are words (Left, Mirror, Wider and so on), the same buttons as elsewhere, with
+Undo and Redo first. Clear, and leaving with changes, ask first. The name is the shortcode; it is
+typed in small letters with `_` for spaces and says what is wrong as you type. A saved sprite
+joins the emoji bar after the built-in ones and works as `:name:` at once.
 
 ## Colour roles
 
