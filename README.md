@@ -137,6 +137,9 @@ approximate.
   against them; header bytes 38..43 hold the build time and are ignored.
   `fixtures/header_vectors.json` holds headers from the Python encoder for every mode, speed,
   brightness, blink and border case; the core's header test checks against it.
+- `DESIGN.md` and `design/`: the app's look (colours, type, shapes, motion) and the renders it
+  was picked from.
+- `third_party/fonts/`: the licences of the bundled fonts.
 
 ## Credits
 
@@ -146,4 +149,5 @@ code from that project is used here.
 
 ## License
 
-Apache-2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Apache-2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE). The app bundles the Nunito and Fredoka
+fonts under the SIL Open Font License 1.1 ([third_party/fonts/](third_party/fonts/)).

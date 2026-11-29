@@ -1,0 +1,107 @@
+# Badge Studio design
+
+The app ships one look, **warm**: tangerine on cream by day, on warm charcoal at night, with
+Nunito for all text and generous rounded corners. The LED panel is the one dark surface in the
+light theme; it stays near black in both themes so the lights look the way the badge shows them.
+
+The values live in `app/src/main/kotlin/io/github/nghorbani/ledbadge/ui/theme/Theme.kt`
+(`Look.WARM`, `PICKED`). Light or dark follows the system.
+
+## How the look was picked
+
+The Studio screen was rendered in three looks, each light and dark, on the project's emulator
+(API 36, 420 dpi, 1080 x 2400) with preset Party A, a connected badge and the update row showing.
+The renders are in `design/looks/`:
+
+| Look | Light | Dark |
+|---|---|---|
+| Wallpaper: Material 3 with the phone's wallpaper colours | `wallpaper-light.png` | `wallpaper-dark.png` |
+| **Warm** (picked): tangerine, cream, Nunito, rounder corners | `warm-light.png` | `warm-dark.png` |
+| Playful: violet with pink and sunflower, Fredoka headings | `playful-light.png` | `playful-dark.png` |
+
+`warm-text200.png` shows the picked look at 200 % font size and `warm-360dp.png` on a 360 dp
+wide phone. The rejected looks stay in `Theme.kt` so the renders can be made again.
+
+`design/layouts/` holds three ways to show the eight memory banks and the messages inside them
+(bank tabs, a memory list, a memory map), rendered the same way for the next layout choice.
+
+To render again (headless emulator running, Git Bash):
+
+```
+./gradlew :app:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=io.github.nghorbani.ledbadge.ui.StudioLooksCapture \
+  -Pandroid.testInstrumentationRunnerArguments.looks=1 \
+  -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
+MSYS_NO_PATHCONV=1 adb pull /sdcard/Android/data/io.github.nghorbani.ledbadge/files/looks design/
+```
+
+For the layouts, use `StudioLayoutsCapture`, the argument `layouts=1` and the folder `layouts`.
+Without `leaveApksInstalledAfterRun` the test run uninstalls the app and its files with it.
+
+## Colour roles
+
+| Role | Light | Dark | Used for |
+|---|---|---|---|
+| Canvas (background, surface) | `#FFF7F0` | `#1B1512` | screen, window background |
+| Surface raised (surface containers) | `#FFF0E5` to `#F1DCCB` | `#231C18` to `#3E342D` | send bar, emoji bar, sheets, cards |
+| Accent (primary) | `#D9542B` | `#FF9A70` | Send button, selection, links, launcher icon background |
+| On accent | `#FFFFFF` | `#4A1500` | text on the Send button |
+| Selection (primary container) | `#FFDBCC` | `#7A2E10` | the open bank chip |
+| Secondary (amber) | `#9A6514` | `#F0BC6A` | the update row |
+| Tertiary (teal) | `#2E7D6B` | `#8ED6C2` | the first-start tip |
+| Error | `#BA1A1A` | `#FFB4AB` | save failure, unknown shortcodes |
+| Text | `#2A1F19` | `#F2E6DD` | body text |
+| Secondary text | `#6A5548` | `#D8C3B5` | details, hints; tinted from the surface, never plain grey |
+
+LED roles do not follow the theme:
+
+| Role | Value |
+|---|---|
+| Panel | `#111111` |
+| LED on | `#FF2D19` (`rgb(255, 45, 25)`, as `tools/badge/preview.py` draws it) |
+| LED off | one seventh of LED on, `#240603` |
+| Badge case in drawings | `#1A1512` |
+
+## Type
+
+Nunito (variable, OFL, `app/src/main/res/font/nunito.ttf`, licence in `third_party/fonts/`) for
+every role, so the app does not depend on the phone's font:
+
+| Role | Weight |
+|---|---|
+| Display, headline, large title (project name, sheet titles) | 800 |
+| Medium and small titles | 700 |
+| Body (16 sp and up for message text) | 400 |
+| Labels (buttons, chips) | 700 large, 600 medium and small |
+
+## Shapes
+
+Corner radii: extra small 8 dp, small 12 dp, medium 20 dp, large 28 dp, extra large 32 dp. The
+LED panel has its own 16 dp radius. Tonal surfaces and spacing group content; there are no
+decorative shadows.
+
+## Motion
+
+- One authored moment: after a send, the bar of lights is full, the badge drawing rises in
+  (300 ms, ease out) with its button lit, and the phone gives one confirm tick.
+- Sheets use the Material defaults (200 to 250 ms).
+- Only the open bank's large preview moves, at the bank's rate. It has a pause button; with
+  "Remove animations" on, it starts paused on its first frame.
+- Nothing else moves.
+
+## Launcher icon
+
+An adaptive icon: the badge's dark panel with a heart of lit lights on the accent colour, plus a
+monochrome layer for themed icons (`res/drawable/ic_launcher_foreground.xml`,
+`ic_launcher_monochrome.xml`, `res/mipmap-anydpi/ic_launcher.xml`).
+
+## Accessibility
+
+- Touch targets are at least 48 dp; the Send button is 56 dp high and full width.
+- TalkBack reads the preview as "Badge preview, bank 1, Scroll left: DANCE LIKE NOBODY'S FILMING
+  dance up, ..." (shortcodes as their names), bank chips as "Bank 3, ..." with the first message,
+  badge emojis by name, and the send bar and send sheet as live regions.
+- Warnings carry text, never colour alone. A character the phone font draws is underlined and
+  named under its field ("The phone font draws ...; it may look rough.") with "Pick a badge emoji
+  instead"; an unknown `:name:` is underlined and named ("No sprite called :name:").
+- Text up to 200 % wraps without clipping; the content is at most 600 dp wide on large screens.
