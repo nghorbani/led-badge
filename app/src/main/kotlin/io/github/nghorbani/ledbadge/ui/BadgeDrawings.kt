@@ -77,9 +77,9 @@ fun BadgeDrawing(modifier: Modifier = Modifier, highlightButton: Boolean = false
 }
 
 /**
- * A still thumbnail of a bank: [columns] columns of [bitmap] as lights on the dark panel, from the
- * start of a scrolling strip, or from the middle of the first frame when [centred]. Decorative:
- * the row around it says what the bank holds.
+ * A still thumbnail of a bank: [columns] columns of [bitmap] as lights on the dark panel, from column
+ * [start] on ([thumbnailStart] picks it as the preview would). Decorative: the row around it says
+ * what the bank holds.
  */
 @Composable
 fun LedThumbnail(bitmap: Bitmap1?, columns: Int, start: Int, modifier: Modifier = Modifier) {

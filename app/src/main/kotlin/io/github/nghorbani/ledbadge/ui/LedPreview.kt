@@ -95,7 +95,9 @@ fun thumbnailStart(width: Int, columns: Int, mode: Int): Int = when {
 @Composable
 fun LedPreview(strip: Bitmap1?, motion: PreviewMotion, description: String, playing: Boolean, modifier: Modifier = Modifier) {
     val moving = strip != null && motion != PreviewMotion.Still
-    var elapsed by rememberSaveable(strip, motion) { mutableLongStateOf(0L) }
+    // The saved position belongs to this content: restored after a rotation, or when the open bank's
+    // row comes back into the list, it holds only if the strip and its motion are still the same.
+    var elapsed by rememberSaveable(strip, motion, key = "preview ${strip?.hashCode()} $motion") { mutableLongStateOf(0L) }
     if (moving && playing) {
         LaunchedEffect(strip, motion) {
             // A pause keeps the time shown, so Play goes on from there.

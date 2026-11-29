@@ -3,6 +3,9 @@ package io.github.nghorbani.ledbadge.ui
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.view.KeyEvent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -10,6 +13,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.InterceptPlatformTextInput
@@ -42,6 +46,8 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -139,6 +145,7 @@ class StudioScreenTest {
         reducedMotion: () -> Boolean = { false },
         owner: LifecycleOwner? = null,
         keyboard: Boolean = true,
+        height: Dp? = null,
     ): StudioModel {
         val renderer = BankRenderer(TextLayout(BadgeAssets.load(), PaintGlyphRasterizer()))
         val model = StudioModel(
@@ -166,7 +173,12 @@ class StudioScreenTest {
         // The preview animates without end; a paused clock lets the screen count as idle.
         rule.mainClock.autoAdvance = false
         rule.setContent {
-            val bare: @Composable () -> Unit = { MaterialTheme { StudioScreen(model, choices, onUsbTest = {}, reducedMotion = reducedMotion) } }
+            // [height] makes a short screen (a small phone, landscape or the keyboard up), where the open bank can leave the list.
+            val bare: @Composable () -> Unit = {
+                Box(if (height == null) Modifier.fillMaxSize() else Modifier.height(height)) {
+                    MaterialTheme { StudioScreen(model, choices, onUsbTest = {}, reducedMotion = reducedMotion) }
+                }
+            }
             // Without the keyboard a field still takes the focus; the keyboard slides in on the system's
             // clock, not the test's, and moves the list under a tap.
             val studio: @Composable () -> Unit = {
@@ -331,17 +343,16 @@ class StudioScreenTest {
     @Test
     fun afterAMessageIsRemovedTheEmojiBarDoesNotTypeIntoTheFieldThatMovedUp() {
         val mug = EmojiChoice("mug", "🍺", Bitmap1(3))
-        val model = start(FakeBadge(SendResult.Sent(110, viaSetReport = false)), choices = listOf(mug))
+        // No keyboard: with it up, the menu can open under the keyboard's window, where a test cannot tap.
+        val model = start(FakeBadge(SendResult.Sent(110, viaSetReport = false)), choices = listOf(mug), keyboard = false)
         val before = model.state.value.project!!.banks[0].messages
-        rule.onNode(hasSetTextAction() and hasText("Message 3")).performClick()
-        // The keyboard opens and the list scrolls to keep the field in view; a tap before that settles
-        // lands on whatever moved under it.
+        rule.onNode(hasSetTextAction() and hasText("Message 3")).performClick() // the emoji bar's target
         rule.mainClock.advanceTimeBy(1_000)
         scrollTo("bank0", hasContentDescription("Actions for message 1"))
         tapLabel("Actions for message 1")
         tapInMenu("Remove")
         waitFor { model.state.value.project!!.banks[0].messages == before.drop(1) }
-        rule.mainClock.advanceTimeBy(1_000) // let the bars settle above the keyboard
+        rule.mainClock.advanceTimeBy(1_000)
         rule.onNode(hasContentDescription("Badge emoji mug")).performClick()
         waitFor { model.state.value.project!!.banks[0].messages != before.drop(1) }
         val after = model.state.value.project!!.banks[0].messages
@@ -693,6 +704,29 @@ class StudioScreenTest {
         rule.onNode(hasContentDescription("Play preview")).assertExists()
         val after = rule.onNodeWithTag(PREVIEW).captureToImage().asAndroidBitmap()
         assertTrue("the paused preview shows the same lights after a recreate", before.sameAs(after))
+    }
+
+    @Test
+    fun aPausedPreviewEditedWhileOffScreenStartsOverWhenItComesBack() {
+        val model = start(FakeBadge(SendResult.Sent(110, viaSetReport = false)), height = 560.dp)
+        rule.mainClock.advanceTimeBy(6_000) // the strip scrolls well in
+        tapLabel("Pause preview")
+        scrollTo("bank7") // on the short screen the open bank leaves the list, keeping only its saved state
+        rule.onNodeWithTag(PREVIEW).assertDoesNotExist()
+        rule.runOnIdle {
+            model.clearBank(0)
+            model.setMessage(0, "I")
+        }
+        waitFor { model.state.value.preview?.width?.let { it < 20 } == true }
+        scrollTo("bank0")
+        val back = rule.onNodeWithTag(PREVIEW).captureToImage().asAndroidBitmap()
+        // The same content reached in view, where an edit starts the preview over.
+        rule.runOnIdle { model.setMessage(0, "J") }
+        waitFor { model.state.value.project!!.banks[0].messages == listOf("J") && model.state.value.hints.firstOrNull()?.text == "J" }
+        rule.runOnIdle { model.setMessage(0, "I") }
+        waitFor { model.state.value.project!!.banks[0].messages == listOf("I") && model.state.value.hints.firstOrNull()?.text == "I" }
+        val fresh = rule.onNodeWithTag(PREVIEW).captureToImage().asAndroidBitmap()
+        assertTrue("the edited preview starts over, as one edited in view does", back.sameAs(fresh))
     }
 
     @Test
