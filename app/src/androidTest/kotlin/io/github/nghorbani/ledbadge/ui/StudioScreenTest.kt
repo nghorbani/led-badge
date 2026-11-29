@@ -14,6 +14,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
@@ -36,6 +37,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.Lifecycle
@@ -532,15 +534,20 @@ class StudioScreenTest {
         val model = start(FakeBadge(SendResult.Sent(110, viaSetReport = false)))
         val before = model.state.value.project
         val note = "This message needs 2 empty banks for its own effect. Clear banks to make room."
+        // Message 5 of six, with bank 1's header at the top: its menu sits at the bottom edge, so it
+        // opens by its click action (a touch there lands on the bars below the list), and the note
+        // under the message has to come into view by itself.
         fun tryLaser() {
-            scrollTo("bank0", hasContentDescription("Actions for message 2"))
-            tapLabel("Actions for message 2")
+            scrollTo("bank0")
+            rule.onNode(hasContentDescription("Actions for message 5")).performSemanticsAction(SemanticsActions.OnClick)
+            rule.mainClock.advanceTimeBy(1_000)
+            rule.waitForIdle()
             tapInMenu("Effects")
             tap("Laser")
             tap("Done")
         }
         tryLaser() // Party A uses all eight banks; a message between two others needs two
-        rule.onNodeWithText(note).assertExists()
+        rule.onNodeWithText(note).assertIsDisplayed()
         assertEquals(before, model.state.value.project)
         rule.runOnIdle { model.clearBank(7) }
         rule.mainClock.advanceTimeBy(1_000)
@@ -549,6 +556,26 @@ class StudioScreenTest {
         tryLaser()
         rule.onNodeWithText(note).assertExists() // one is not enough
         assertEquals(0, model.state.value.bank)
+    }
+
+    @Test
+    fun theNoRoomNoteGoesWhenTheBanksEffectChanges() {
+        val model = start(FakeBadge(SendResult.Sent(110, viaSetReport = false)))
+        rule.runOnIdle { model.clearBank(7) }
+        val note = "This message needs 2 empty banks for its own effect. Clear banks to make room."
+        scrollTo("bank0", hasContentDescription("Actions for message 2"))
+        tapLabel("Actions for message 2")
+        tapInMenu("Effects")
+        tap("Laser")
+        tap("Done") // one empty bank; a message between two others needs two
+        rule.onNodeWithText(note).assertExists()
+        scrollTo("bank0")
+        tap("Effects")
+        tap("Laser")
+        tap("Done")
+        tap("Show message 1") // message 2 is left out now, and one bank would do
+        waitFor { model.state.value.project!!.banks[0].mode == BankMode.LASER }
+        rule.onNodeWithText(note).assertDoesNotExist()
     }
 
     @Test

@@ -130,7 +130,7 @@ object Banks {
             )
         }
         val extra = roomNeeded(source, message)
-        val room =((bank + 1 until BadgeLimits.BANKS) + (bank - 1 downTo 0)).filter { isEmpty(project.banks[it]) }.take(extra)
+        val room = ((bank + 1 until BadgeLimits.BANKS) + (bank - 1 downTo 0)).filter { isEmpty(project.banks[it]) }.take(extra)
         if (room.size < extra) return null
         val banks = mutableListOf<Bank>()
         val places = MutableList<Int?>(BadgeLimits.BANKS) { null }

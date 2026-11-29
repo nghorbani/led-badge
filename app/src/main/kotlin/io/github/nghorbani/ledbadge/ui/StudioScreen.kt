@@ -33,6 +33,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -68,6 +70,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -165,10 +168,10 @@ fun StudioScreen(
     var arrangeOpen by remember(state.projectId) { mutableStateOf(false) }
     // The message whose own Effects sheet is open; it closes with its bank.
     var messageEffects by remember(state.projectId, state.bank) { mutableStateOf<Int?>(null) }
-    // A message's own effect found too few empty banks: how many it needs. The note goes once the open
-    // bank, its messages or the number of empty banks change.
+    // A message's own effect found too few empty banks: the message and how many banks it needs. The
+    // note goes once the open bank (its messages or its effect) or the number of empty banks change.
     val emptyBanks = state.project?.banks?.count(Banks::isEmpty)
-    var noRoom by remember(state.projectId, state.bank, bank?.messages?.size, emptyBanks) { mutableStateOf<Int?>(null) }
+    var noRoom by remember(state.projectId, state.bank, bank, emptyBanks) { mutableStateOf<NoRoom?>(null) }
     // The rows above the banks: the update row, the save warning and the badge memory line.
     val rowsAbove = (if (state.offer != null) 1 else 0) + (if (state.saveFailed) 1 else 0) + 1
     // A bank opened from its row comes into view, with the row above it as a landmark. A screen
@@ -301,10 +304,8 @@ fun StudioScreen(
                                     },
                                 )
                                 hint?.let { HintLines(it, onPick = { mark -> select(message, mark) }) }
+                                noRoom?.takeIf { it.message == message }?.let { NoRoomNote(it.needed) }
                             }
-                        }
-                        noRoom?.let { needed ->
-                            Text(pluralStringResource(R.plurals.message_effect_none, needed, needed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         }
                         // A one-message effect shows only message 1, so it offers no second field (E7).
                         if (!BankMode.isSingleMessage(each.mode) && each.messages.isNotEmpty()) {
@@ -339,7 +340,7 @@ fun StudioScreen(
                         fields.clear()
                         noRoom = null
                     } else {
-                        noRoom = Banks.roomNeeded(bank, message)
+                        noRoom = NoRoom(message, Banks.roomNeeded(bank, message))
                     }
                 },
                 onDismiss = { messageEffects = null },
@@ -490,6 +491,25 @@ private fun UpdateRow(version: String, url: String) {
             TextButton(onClick = { uri.openUri(url) }) { Text(stringResource(R.string.get_it)) }
         }
     }
+}
+
+/** Message [message] found too few empty banks for its own effect; it needs [needed]. */
+private data class NoRoom(val message: Int, val needed: Int)
+
+/** Says how many empty banks a message needs, under the message; the sheet that asked has closed, so it scrolls into view. */
+@Composable
+private fun NoRoomNote(needed: Int) {
+    val requester = remember { BringIntoViewRequester() }
+    LaunchedEffect(needed) {
+        withFrameNanos { } // laid out first, so there is a place to bring into view
+        requester.bringIntoView()
+    }
+    Text(
+        pluralStringResource(R.plurals.message_effect_none, needed, needed),
+        Modifier.bringIntoViewRequester(requester),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.error,
+    )
 }
 
 /** "Badge space 84%" over a row of lights: how full the badge's memory is. */

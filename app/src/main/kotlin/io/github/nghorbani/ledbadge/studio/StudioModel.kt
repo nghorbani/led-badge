@@ -242,8 +242,8 @@ class StudioModel(
         // A message that plays already has the bank's effect; one a one-message effect leaves out still needs its own bank.
         if (effect == Effects.of(source) && message !in Effects.hiddenMessages(source)) return true
         val split = Banks.split(project, open, message, effect) ?: return false
-        scrollMemory.remap(split.places)
         val kept = split.places[open] ?: return false
+        scrollMemory.remap(split.places)
         split.rest?.let { scrollMemory.copy(kept, it) }
         // "Back to scroll" on the message's bank scrolls the way the bank it came from did.
         scrollMemory.copy(kept, split.opened)
