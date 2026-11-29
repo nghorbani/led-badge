@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The warm look's primary (DESIGN.md). -->
+    <color name="ic_launcher_background">#D9542B</color>
+</resources>

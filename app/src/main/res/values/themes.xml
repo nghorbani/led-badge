@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Window theme only; Compose draws the app. The real look is picked in task 3. -->
-    <style name="Theme.BadgeStudio" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- Window theme only; Compose draws the app in the look from ui/theme/Theme.kt. -->
+    <style name="Theme.BadgeStudio" parent="android:Theme.Material.Light.NoActionBar">
+        <!-- The warm look's background (DESIGN.md), so the window does not flash white before Compose draws. -->
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
 </resources>
