@@ -12,7 +12,7 @@ import kotlinx.coroutines.withContext
  * The one network request the app makes: GitHub's latest release of this repository. It sends
  * the app version in the User-Agent (GitHub refuses requests without one) and nothing else: no
  * token, no cookies, no identifiers. HTTPS only, 5 s timeouts, redirects followed only within
- * api.github.com, and at most 256 KB of the reply read.
+ * api.github.com, and a reply over 256 KB refused.
  */
 class GitHubReleaseSource(
     private val versionName: String,

@@ -171,6 +171,25 @@ class ProjectStoreTest {
     }
 
     @Test
+    fun aProjectThatBreaksTheRulesIsNotWritten() = runTest {
+        val id = store.create(project("Kept"))
+        try {
+            store.save(id, project("Kept").copy(brightness = 60), revision = 1)
+            fail("the save should have thrown")
+        } catch (e: IllegalArgumentException) {
+            // expected: reading would skip such a project, so the last good file stays
+        }
+        assertEquals(project("Kept"), store.load(id))
+        try {
+            store.create(project("Bad").copy(banks = emptyList()))
+            fail("the create should have thrown")
+        } catch (e: IllegalArgumentException) {
+            // expected
+        }
+        assertEquals(listOf(id), store.list().map { it.id })
+    }
+
+    @Test
     fun leftoverTempFilesAreRemoved() = runTest {
         val id = store.create(project("P"))
         File(dir, ".$id.json.12345.tmp").writeText("half")

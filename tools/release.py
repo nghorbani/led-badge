@@ -27,7 +27,7 @@ REPO = TOOLS.parent
 PACKAGE = "io.github.nghorbani.ledbadge"
 CERT_SUBJECT = "CN=nghorbani"
 CERT_SHA256 = "bb8a4e5e83095fe41377f2ab181c61cd384a69df498495ea748ac0d8a31bcc3f"
-# No leading zeros, so a version is written one way only (the app parses tags the same way).
+# No leading zeros, so a version is written one way only; the app's tag parser refuses them too.
 VERSION = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 DASHES = re.compile("[" + chr(0x2013) + chr(0x2014) + "]| -- ")  # en dash, em dash, spaced --
 

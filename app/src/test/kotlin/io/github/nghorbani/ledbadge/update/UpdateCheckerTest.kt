@@ -190,4 +190,18 @@ class UpdateCheckerTest {
         assertNull(checker.checkIfDue())
         assertEquals(1, source.calls)
     }
+
+    @Test
+    fun theTriggersThatWaitedOnACancelledCheckShareOneReplacement() = runTest {
+        val state = FakeState()
+        val source = FakeSource(open = false) { HttpReply(200, emptyMap(), release("v0.2.0")) }
+        val checker = UpdateChecker(source, state, installed = "0.1.4", clock = { 7 * day })
+        val pending = List(3) { async { checker.checkIfDue() } }
+        runCurrent()
+        source.gate.complete(Unit) // the replacement answers at once, before the last waiter resumes
+        pending[0].cancel()
+        val results = pending.drop(1).awaitAll()
+        assertEquals(listOf("0.2.0", "0.2.0"), results.map { it?.version })
+        assertEquals(2, source.calls)
+    }
 }

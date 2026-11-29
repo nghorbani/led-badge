@@ -224,6 +224,43 @@ class AutosaverTest {
     }
 
     @Test
+    fun aPendingEditOlderThanTheSavedRevisionIsDropped() = runTest {
+        val store = ProjectStore(dir)
+        val id = store.create(project("START"))
+        val calls = mutableListOf<String>()
+        val errors = mutableListOf<Throwable>()
+        val saver = Autosaver(backgroundScope, ProjectSink { i, p, r -> calls += i; store.save(i, p, r) }, delayMs = 500, onError = { errors += it })
+        saver.edit(id, project("OLD"))
+        // A newer save of the same project lands first, from another screen's autosaver.
+        assertTrue(store.save(id, project("NEW"), Autosaver.nextRevision()))
+        saver.flush()
+        saver.flush()
+        assertEquals(listOf(id), calls)
+        assertEquals("NEW", store.load(id)!!.banks[0].messages.single())
+        assertTrue(errors.isEmpty())
+    }
+
+    @Test
+    fun editingAnotherProjectDropsAPendingEditOlderThanTheSavedRevision() = runTest {
+        val store = ProjectStore(dir)
+        val id = store.create(project("START"))
+        val other = store.create(project("START"))
+        val calls = mutableListOf<String>()
+        val errors = mutableListOf<Throwable>()
+        val saver = Autosaver(backgroundScope, ProjectSink { i, p, r -> calls += i; store.save(i, p, r) }, delayMs = 500, onError = { errors += it })
+        saver.edit(id, project("OLD"))
+        assertTrue(store.save(id, project("NEW"), Autosaver.nextRevision()))
+        saver.edit(other, project("OTHER"))
+        runCurrent()
+        assertEquals(listOf(id), calls)
+        saver.flush()
+        assertEquals(listOf(id, other), calls)
+        assertEquals("NEW", store.load(id)!!.banks[0].messages.single())
+        assertEquals("OTHER", store.load(other)!!.banks[0].messages.single())
+        assertTrue(errors.isEmpty())
+    }
+
+    @Test
     fun aRefusedSaveIsDroppedAndNotRetried() = runTest {
         val calls = mutableListOf<String>()
         val errors = mutableListOf<Throwable>()

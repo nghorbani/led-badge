@@ -114,8 +114,9 @@ object Releases {
  * The once-a-day update check. Triggers that arrive while a check runs wait for that check and
  * get its result, so at most one request is in flight. The attempt is recorded before the request
  * goes out, so a check that is cancelled (the screen that started it went away) still counts as
- * the day's attempt; a trigger that was waiting on it runs one check itself, and later triggers
- * wait for the next day. Any failure shows nothing and is retried when the next check is due.
+ * the day's attempt; the triggers that were waiting on it share one replacement check, and later
+ * triggers wait for the next day. Any failure shows nothing and is retried when the next check is
+ * due.
  */
 class UpdateChecker(
     private val source: ReleaseSource,
@@ -133,19 +134,29 @@ class UpdateChecker(
     private val lock = Mutex()
     private var inFlight: CompletableDeferred<Outcome>? = null
 
+    /** The last abandoned check and the one that replaced it; every trigger that waited on the first joins the second. */
+    private var replacement: Pair<CompletableDeferred<Outcome>, CompletableDeferred<Outcome>>? = null
+
     suspend fun checkIfDue(): Offer? {
-        var waitedOnAbandoned = false // then this trigger was admitted already and checks, due or not
+        var abandoned: CompletableDeferred<Outcome>? = null // the check this trigger waited on, once it was given up
         while (true) {
             val (shared, leads) = lock.withLock {
-                inFlight?.let { return@withLock it to false }
-                if (!waitedOnAbandoned && !state.read().isDue(clock())) return null
-                CompletableDeferred<Outcome>().also { inFlight = it } to true
+                val replaced = abandoned?.let { a -> replacement?.takeIf { it.first === a }?.second }
+                val running = replaced ?: inFlight
+                when {
+                    running != null -> running to false
+                    abandoned == null && !state.read().isDue(clock()) -> return null
+                    else -> CompletableDeferred<Outcome>().also { next ->
+                        abandoned?.let { replacement = it to next }
+                        inFlight = next
+                    } to true
+                }
             }
             if (!leads) {
                 when (val outcome = shared.await()) {
                     is Outcome.Done -> return outcome.offer
                     Outcome.Abandoned -> {
-                        waitedOnAbandoned = true
+                        abandoned = shared
                         continue
                     }
                 }

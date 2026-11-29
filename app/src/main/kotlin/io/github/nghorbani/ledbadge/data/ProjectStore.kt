@@ -67,7 +67,9 @@ class ProjectStore(private val dir: File) : ProjectSink {
 
     suspend fun load(id: String): Project? = io { read(id) }
 
+    /** Writes [project] as a new file and returns its id; throws for a project that breaks a rule, as [save] does. */
     suspend fun create(project: Project): String = io {
+        checkRules(project)
         val id = writeNew(project)
         val index = readIndex()
         writeIndex(Index(index.presetsCopied, index.order + id))
@@ -76,9 +78,12 @@ class ProjectStore(private val dir: File) : ProjectSink {
 
     /**
      * Writes [project] over the saved one; true when written. Refused when the project is not on
-     * disk or a newer [revision] of it was saved already.
+     * disk or a newer [revision] of it was saved already. Throws [IllegalArgumentException] for a
+     * project that breaks a rule ([Project.firstProblem]): reading would skip it, so the whole
+     * project would vanish from the list; the last good file stays instead.
      */
     override suspend fun save(id: String, project: Project, revision: Long): Boolean = io {
+        checkRules(project)
         val file = file(id)?.takeIf { it.isFile } ?: return@io false
         if (revision < (revisions[id] ?: Long.MIN_VALUE)) return@io false
         AtomicFiles.write(file, ProjectJson.encode(project).toByteArray())
@@ -102,6 +107,10 @@ class ProjectStore(private val dir: File) : ProjectSink {
 
     /** The file of project [id], or null when [id] is not a plain name (it could point outside [dir]). */
     private fun file(id: String): File? = if (ID.matches(id)) File(dir, "$id.json") else null
+
+    private fun checkRules(project: Project) {
+        project.firstProblem()?.let { throw IllegalArgumentException("project not saved: $it") }
+    }
 
     private fun writeNew(project: Project): String {
         val id = UUID.randomUUID().toString()
