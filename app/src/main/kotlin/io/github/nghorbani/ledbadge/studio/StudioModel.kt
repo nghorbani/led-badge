@@ -231,15 +231,16 @@ class StudioModel(
 
     /**
      * Gives message [message] of the open bank its own [effect]: it moves into a bank of its own in
-     * the place it plays ([Banks.split]) and that bank opens. True when done or when the effect is the
-     * bank's already; false when there are not enough empty banks to make room.
+     * the place it plays ([Banks.split]) and that bank opens. True when done or when the message plays
+     * with that effect already; false when there are not enough empty banks ([Banks.roomNeeded]).
      */
     fun setMessageEffect(message: Int, effect: Effect): Boolean {
         val project = _state.value.project ?: return false
         val open = _state.value.bank
         val source = project.banks.getOrNull(open) ?: return false
         if (effect.mode !in BankMode.ALL || effect.mode == BankMode.ANIMATION || effect.speed !in BadgeLimits.SPEEDS) return false
-        if (effect == Effects.of(source)) return true
+        // A message that plays already has the bank's effect; one a one-message effect leaves out still needs its own bank.
+        if (effect == Effects.of(source) && message !in Effects.hiddenMessages(source)) return true
         val split = Banks.split(project, open, message, effect) ?: return false
         scrollMemory.remap(split.places)
         val kept = split.places[open] ?: return false

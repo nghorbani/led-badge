@@ -129,8 +129,8 @@ object Banks {
                 after.takeIf { it.isNotEmpty() }?.let { source.copy(messages = it, frames = if (before.isEmpty()) source.frames else emptyList()) },
             )
         }
-        val extra = parts.size - 1
-        val room = ((bank + 1 until BadgeLimits.BANKS) + (bank - 1 downTo 0)).filter { isEmpty(project.banks[it]) }.take(extra)
+        val extra = roomNeeded(source, message)
+        val room =((bank + 1 until BadgeLimits.BANKS) + (bank - 1 downTo 0)).filter { isEmpty(project.banks[it]) }.take(extra)
         if (room.size < extra) return null
         val banks = mutableListOf<Bank>()
         val places = MutableList<Int?>(BadgeLimits.BANKS) { null }
@@ -153,6 +153,13 @@ object Banks {
         }
         return Split(project.copy(banks = banks), opened, places, rest)
     }
+
+    /**
+     * How many empty banks [split] takes to give [message] its own effect: one for the message, and
+     * one more for the messages after it when a scrolling bank has some before it and some after it.
+     */
+    fun roomNeeded(source: Bank, message: Int): Int =
+        if (!BankMode.isSingleMessage(source.mode) && message > 0 && message < source.messages.size - 1) 2 else 1
 
     /** The first empty bank after [index], wrapping round; null when every other bank is in use. */
     private fun nextEmpty(project: Project, index: Int): Int? =

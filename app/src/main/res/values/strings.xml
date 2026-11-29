@@ -11,11 +11,15 @@
     <string name="add_message">Add message</string>
     <string name="message_actions">Actions for message %1$d</string>
     <string name="remove">Remove</string>
-    <string name="message_effect_none">Not enough empty banks. Clear one to give this message its own effect.</string>
+    <plurals name="message_effect_none">
+        <item quantity="one">This message needs %1$d empty bank for its own effect. Clear a bank to make room.</item>
+        <item quantity="other">This message needs %1$d empty banks for its own effect. Clear banks to make room.</item>
+    </plurals>
     <string name="effects_for_message">Effects for message %1$d</string>
     <string name="message_effect_note">The badge plays one effect per bank, so this message gets a bank of its own and keeps its place in the show.</string>
     <string name="bank_short">M%1$d</string>
-    <string name="bank_row">Bank %1$d, %2$s, %3$s: %4$s</string>
+    <string name="bank_row">Bank %1$d, %2$s, %3$s</string>
+    <string name="bank_row_message">%1$s: %2$s</string>
     <string name="contents_share">%1$s · %2$d%% of memory</string>
     <string name="bank_plays_all">Shown one after another, all at speed %1$d</string>
     <plurals name="messages">

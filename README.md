@@ -17,8 +17,8 @@ OTG cable. The Effects sheet sets a bank's effect, speed, blink and border, and 
 gives that one message an effect of its own (it gets a bank of its own in its place). Arrange
 moves, duplicates and clears banks and sets the brightness. Projects are saved as you type; Party
 A and Party B come in as projects on the first start. The frame and pixel editors follow; the USB
-test is one tap away from the Studio. Underneath, the Kotlin core lays out text with emojis and sprites, renders
-the banks and encodes them; it reproduces both party sets byte for byte.
+test is one tap away from the Studio. Underneath, the Kotlin core lays out text with emojis and
+sprites, renders the banks and encodes them; it reproduces both party sets byte for byte.
 
 ## Text on the badge
 

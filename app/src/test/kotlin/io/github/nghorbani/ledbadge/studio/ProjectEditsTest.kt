@@ -73,6 +73,14 @@ class ProjectEditsTest {
     }
 
     @Test
+    fun aSplitNeedsAnEmptyBankForEachNewPart() {
+        assertEquals(2, Banks.roomNeeded(three, 1)) // the message, then the ones after it
+        assertEquals(1, Banks.roomNeeded(three, 0))
+        assertEquals(1, Banks.roomNeeded(three, 2))
+        assertEquals(1, Banks.roomNeeded(three.copy(mode = BankMode.LASER), 2))
+    }
+
+    @Test
     fun aMessageThatAlreadyDecidesItsBankOrHasNoRoomDoesNotSplit() {
         // Alone in its bank, or the one message a one-message effect shows: the bank's own sheet applies.
         assertFalse(Effects.sharesBank(three.copy(messages = listOf("ONE")), 0))

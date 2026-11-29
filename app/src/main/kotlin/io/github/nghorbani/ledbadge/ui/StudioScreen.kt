@@ -165,13 +165,21 @@ fun StudioScreen(
     var arrangeOpen by remember(state.projectId) { mutableStateOf(false) }
     // The message whose own Effects sheet is open; it closes with its bank.
     var messageEffects by remember(state.projectId, state.bank) { mutableStateOf<Int?>(null) }
-    // A message's own effect found too few empty banks; the note goes once the open bank or its messages change.
-    var noRoom by remember(state.projectId, state.bank, bank?.messages?.size) { mutableStateOf(false) }
+    // A message's own effect found too few empty banks: how many it needs. The note goes once the open
+    // bank, its messages or the number of empty banks change.
+    val emptyBanks = state.project?.banks?.count(Banks::isEmpty)
+    var noRoom by remember(state.projectId, state.bank, bank?.messages?.size, emptyBanks) { mutableStateOf<Int?>(null) }
     // The rows above the banks: the update row, the save warning and the badge memory line.
     val rowsAbove = (if (state.offer != null) 1 else 0) + (if (state.saveFailed) 1 else 0) + 1
-    // A bank opened from its row comes into view, with the row above it as a landmark.
+    // A bank opened from its row comes into view, with the row above it as a landmark. A screen
+    // recreated on the same bank (a rotation) keeps the place the list restored.
+    var broughtIntoView by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(state.projectId, state.bank) {
-        if (state.project != null) listState.animateScrollToItem((rowsAbove + state.bank - 1).coerceAtLeast(0))
+        val opened = "${state.projectId}/${state.bank}"
+        if (state.project != null && broughtIntoView != opened) {
+            broughtIntoView = opened
+            listState.animateScrollToItem((rowsAbove + state.bank - 1).coerceAtLeast(0))
+        }
     }
 
     fun type(index: Int, value: TextFieldValue) {
@@ -295,7 +303,9 @@ fun StudioScreen(
                                 hint?.let { HintLines(it, onPick = { mark -> select(message, mark) }) }
                             }
                         }
-                        if (noRoom) Text(stringResource(R.string.message_effect_none), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        noRoom?.let { needed ->
+                            Text(pluralStringResource(R.plurals.message_effect_none, needed, needed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        }
                         // A one-message effect shows only message 1, so it offers no second field (E7).
                         if (!BankMode.isSingleMessage(each.mode) && each.messages.isNotEmpty()) {
                             TextButton(onClick = model::addMessage) { Text(stringResource(R.string.add_message)) }
@@ -323,7 +333,14 @@ fun StudioScreen(
                 message = message,
                 onDone = { effect ->
                     messageEffects = null
-                    noRoom = !model.setMessageEffect(message, effect)
+                    if (model.setMessageEffect(message, effect)) {
+                        // The open bank may keep its number with fewer messages: the bar types into message 1.
+                        focused = 0
+                        fields.clear()
+                        noRoom = null
+                    } else {
+                        noRoom = Banks.roomNeeded(bank, message)
+                    }
                 },
                 onDismiss = { messageEffects = null },
             )
@@ -527,7 +544,10 @@ private fun BankHeader(index: Int, bank: Bank, share: Int?, open: Boolean, trail
 /** A closed bank: one row with a still thumbnail; tapping it opens the bank. */
 @Composable
 private fun BankRow(index: Int, bank: Bank, thumbnail: Bitmap1?, share: Int?, onOpen: () -> Unit) {
-    val description = stringResource(R.string.bank_row, index + 1, effectLine(bank), contentsLine(bank, share), spoken(bank.messages.firstOrNull().orEmpty()))
+    // An animation bank or a blank first message has nothing to read after the contents.
+    val first = bank.messages.firstOrNull().orEmpty().takeIf { bank.mode != BankMode.ANIMATION && it.isNotBlank() }
+    val summary = stringResource(R.string.bank_row, index + 1, effectLine(bank), contentsLine(bank, share))
+    val description = if (first == null) summary else stringResource(R.string.bank_row_message, summary, spoken(first))
     Surface(
         onClick = onOpen,
         shape = MaterialTheme.shapes.large,

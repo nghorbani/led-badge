@@ -41,6 +41,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -577,16 +578,35 @@ class StudioModelTest {
     }
 
     @Test
+    fun aHiddenMessageGetsItsOwnBankEvenWithTheEffectItsBankHas() = runTest {
+        val studio = model()
+        studio.open()
+        runCurrent()
+        studio.clearBank(7)
+        val laser = Effect(BankMode.LASER, speed = 5, blink = false, border = false)
+        studio.applyEffect(laser) // message 2 on is kept but not shown
+        val before = studio.state.value.project!!
+        assertTrue(studio.setMessageEffect(1, laser))
+        val banks = studio.state.value.project!!.banks
+        assertEquals(1, studio.state.value.bank)
+        assertEquals(listOf(before.banks[0].messages[1]), banks[1].messages)
+        assertEquals(laser, Effects.of(banks[1]))
+        assertEquals(before.banks[0].messages.size - 1, banks[0].messages.size)
+    }
+
+    @Test
     fun everyBankHasAStillThumbnailThatFollowsItsEdits() = runTest {
         val studio = model()
         studio.open()
         runCurrent()
         val banks = studio.state.value.project!!.banks
-        assertEquals(banks.map { renderer.render(it) }, studio.state.value.thumbnails)
+        val first = studio.state.value.thumbnails
+        assertEquals(banks.map { renderer.render(it) }, first)
         studio.setMessage(0, "HI")
         runCurrent()
         assertEquals(renderer.render(studio.state.value.project!!.banks[0]), studio.state.value.thumbnails[0])
-        assertEquals(renderer.render(banks[3]), studio.state.value.thumbnails[3])
+        // An unchanged bank keeps the picture it had; only the edited one is drawn again.
+        assertSame(first[3], studio.state.value.thumbnails[3])
     }
 
     @Test
